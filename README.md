@@ -2,11 +2,11 @@
 
 **Run RuleFlow's Rust decision and workflow engine directly in WebAssembly.**
 
-[![CI](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/ci.yml) [![Security](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/security.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/ruleflow-br/ruleflow-wasm-oss/blob/main/LICENSE) [![Engine](https://img.shields.io/badge/engine-v0.12.1-blue)](https://github.com/ruleflow-br/ruleflow-engine-oss/commit/1e7898b92e3925d389418e0f88f57d2349c9491a)
+[![CI](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/ci.yml) [![Security](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/security.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/ruleflow-br/ruleflow-wasm-oss/blob/main/LICENSE) [![Engine](https://img.shields.io/badge/engine-v0.12.2-blue)](https://github.com/ruleflow-br/ruleflow-engine-oss/commit/2bac338c8d8780033573b071882e7441cfde9ebf)
 
 **[Launch the interactive RuleFlow Playground](https://ruleflow-br.github.io/ruleflow-wasm-oss/)** — edit decisions and visual workflows, execute the actual Rust engine in WebAssembly, and inspect evaluation traces. [Open Workflow Studio](https://ruleflow-br.github.io/ruleflow-wasm-oss/workflow.html). No account, backend or AWS infrastructure required.
 
-Thin WebAssembly bindings over the [RuleFlow Engine](https://github.com/ruleflow-br/ruleflow-engine-oss) façade, consumed from its public v0.12.1 Git commit (pinned in Cargo.lock). The browser playground evaluates models locally; no backend API, hosted service or cloud account is required. The wrapper package version is `0.1.0`; engine package version and model version are separate.
+Thin WebAssembly bindings over the [RuleFlow Engine](https://github.com/ruleflow-br/ruleflow-engine-oss) façade, consumed from its public v0.12.2 Git commit (pinned in Cargo.lock). The browser playground evaluates models locally; no backend API, hosted service or cloud account is required. The wrapper package version is `0.1.0`; engine package version and model version are separate.
 
 This is the **only** crate that touches `wasm-bindgen`, keeping the engine
 crates pure Rust. Every binding is a thin JSON-in / JSON-out wrapper over the
@@ -29,7 +29,7 @@ Development was human-led with AI-assisted tooling.
 
 ## Interactive RuleFlow Playground
 
-The browser playground runs the **actual public RuleFlow Engine v0.12.1** through WebAssembly. It runs in a dedicated Web Worker, without a backend endpoint, sign-in, database, external runtime dependency or cloud credentials.
+The browser playground runs the **actual public RuleFlow Engine v0.12.2** through WebAssembly. It runs in a dedicated Web Worker, without a backend endpoint, sign-in, database, external runtime dependency or cloud credentials.
 
 - Select the synthetic order-routing example or the engine's existing synthetic loan-eligibility fixture.
 - Edit conditions, result terms (JSON literals or `= expression`), hit policy, rule order, expressions, switch cases and output bindings in the visual editor. Use Project JSON to edit the complete model structure or select another decision.
@@ -48,7 +48,16 @@ All presets are synthetic technical examples, not operational policies. In parti
 - Use **Compile ASL** to generate the actual AWS Step Functions definition locally and export it; this never deploys a state machine.
 - Transfer a complete project between Decisions and Workflows using **Open in workflows** / **Edit project decisions**, or import/export JSON. The explicit transfer uses one-time, same-tab session storage (removed on receipt); only the theme preference is persistent. Manually positioned nodes are preserved in the optional `playground_layout` project JSON extension; the engine ignores this presentation metadata. No project data is transmitted to a backend.
 
-**Simulation scope:** services and human tasks are mocked, waits are instantaneous, retry policies compile to ASL but the deterministic interpreter does not replay retries, and gateway comparisons read top-level state fields. The engine returns the same full ordered trace for successful or caught-error flows. If execution fails, times out or is stopped, the browser retains the events already received and exports a partial trace without inventing a final state. The v0.12.1 observer API is additive; the v0.12.0 release and existing simulation APIs are unchanged. The automatic graph shows up to 100 steps per scope and the result panel the first 500 trace entries (export retains the full trace).
+**Simulation scope:** services and human tasks are mocked, waits are instantaneous, retry policies compile to ASL but the deterministic interpreter does not replay retries, and gateway comparisons read top-level state fields. The engine returns the same full ordered trace for successful or caught-error flows. If execution fails, times out or is stopped, the browser retains the events already received and exports a partial trace without inventing a final state. The observer and debugger APIs are additive; the v0.12.0 release and existing simulation APIs are unchanged. The automatic graph shows up to 100 steps per scope and the result panel the first 500 trace entries (export retains the full trace).
+
+### Debugging and execution timeline
+
+- **Debug workflow** suspends the same Rust interpreter before its first step. Set a breakpoint using the small circle on a node or the Step inspector. **Step into** advances to the next real step entry (including nested parallel branches); **Continue** runs to the next breakpoint or completion; **Pause** requests a pause at the next step entry. **Stop** terminates the local worker. Breakpoints are scoped to workflow and branch and are kept in the current editing session, not in exported business models.
+- The **Execution timeline** lists each execution occurrence, its scope, start offset, elapsed duration and actual reason code. Parallel container durations include their branches; the local interpreter simulates branches deterministically, not on concurrent services. Timing is measured in the worker, includes checkpoint overhead, and excludes time spent paused. The timeline is also available for normal runs.
+- Select an occurrence to navigate to its canvas scope and inspect its **Before**, **After**, and **Changes** state. The asynchronous Rust debugger yields exact scope-local snapshots; it does not reconstruct variables from trace bindings. Normal runs capture bindings but no per-step snapshots. To keep the browser responsive, snapshots exceeding 256 KiB or the 8 MiB session capture budget are marked as omitted; the timeline and trace remain available. Download events exports captured snapshots as well as the original ordered event stream.
+- Use **Example project** to load one of four editable synthetic projects: Order fulfillment, Credit application review, Transaction risk triage, or Document approval. Each has multiple deterministic scenarios and local mocks. Credit and risk examples illustrate rule evaluation, not real lending or fraud policies. Gateways inspect top-level input fields; decision outputs remain visible in the variable inspector and final state.
+
+The debugger uses a Promise-backed asynchronous checkpoint in a dedicated Web Worker: no SharedArrayBuffer, cross-origin isolation, backend, or paid service is required. The pinned 0.12.2 engine introduces the async observer without changing the existing synchronous simulation, model or trace API.
 
 ## Build and run
 

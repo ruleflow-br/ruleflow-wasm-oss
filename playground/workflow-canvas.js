@@ -101,7 +101,7 @@ export function createCanvas(api){
   }
   function save(id,p){positions.set(id,{x:Math.round(p.x),y:Math.round(p.y)});api.save(id,positions.get(id));size();}
   function pointerDownNode(e,id){
-    if(e.button!==0||e.target.closest?.(".output-port"))return;
+    if(e.button!==0||e.target.closest?.(".output-port, .breakpoint-control"))return;
     if(active){e.preventDefault();connectTo(id);return;}
     if(!api.canEdit())return;
     const p=positions.get(id),start=xy(e);
@@ -183,6 +183,13 @@ export function createCanvas(api){
       const n=svg("g",{transform:`translate(${p.x},${p.y})`,class:"flow-node"+(selected?" selected":"")+(status?" "+status:"")+(start?" start":""),"data-type":s.type,"data-step":s.id,role:"button",tabindex:0,"aria-label":"Step "+s.id+" ("+type+")"+(start?", start":"")+(run?", executed":status?", "+status:""),"aria-pressed":String(selected)});
       n.append(svg("title",{},s.id+" · "+type),svg("rect",{width:W,height:H,rx:9,class:"node-rect"}),svg("rect",{x:11,y:12,width:34,height:34,rx:8,class:"node-icon-bg"}),svg("text",{x:28,y:29,class:"node-icon"},icon(s.type)),svg("text",{x:54,y:23,class:"node-id"},short(s.id,18)),svg("text",{x:54,y:40,class:"node-type"},type+(s.type==="parallel"?" · "+arr(s.branches).length:"")),svg("text",{x:54,y:56,class:status?"node-status":"node-start"},status?status.toUpperCase():start?"START":""));
       n.append(svg("circle",{cx:W/2,cy:0,r:6,class:"input-port","aria-hidden":"true"}));
+      const breakpoint=model.breakpoints?.has(s.id)||false;
+      const breakpointButton=svg("g",{transform:`translate(${W-14},14)`,class:"breakpoint-control"+(breakpoint?" enabled":""),role:"button",tabindex:0,"aria-label":(breakpoint?"Remove":"Add")+" breakpoint "+s.id,"aria-pressed":String(breakpoint),"data-breakpoint":s.id});
+      breakpointButton.append(svg("title",{},breakpoint?"Remove breakpoint":"Add breakpoint"),svg("circle",{r:7}));
+      breakpointButton.addEventListener("pointerdown",e=>e.stopPropagation());
+      breakpointButton.addEventListener("click",e=>{e.stopPropagation();api.toggleBreakpoint(s.id);});
+      breakpointButton.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();api.toggleBreakpoint(s.id);}});
+      n.append(breakpointButton);
       const ports=connections(s);
       ports.forEach((port,i)=>{
         const px=(i+1)*W/(ports.length+1);
@@ -194,7 +201,7 @@ export function createCanvas(api){
       n.addEventListener("pointerdown",e=>pointerDownNode(e,s.id));
       // Keyboard operation and click-to-connect serve as non-drag alternatives.
       n.addEventListener("keydown",e=>{
-        if(e.target.closest?.(".output-port"))return;
+        if(e.target.closest?.(".output-port, .breakpoint-control"))return;
         if(e.key==="Enter"||e.key===" "){e.preventDefault();if(active)connectTo(s.id);else api.select(s.id);}
         else if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)&&api.canEdit()){
           e.preventDefault();const q=positions.get(s.id),amount=e.shiftKey?30:8;

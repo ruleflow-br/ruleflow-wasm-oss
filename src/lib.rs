@@ -98,3 +98,41 @@ pub fn simulate_workflow_observed(
         None => result,
     }
 }
+
+/// Await each debugger checkpoint. The JavaScript callback can return a
+/// Promise that resolves when the user resumes, keeping the Rust future alive.
+#[wasm_bindgen]
+pub async fn simulate_workflow_debug(
+    workflow_json: String,
+    decisions_json: String,
+    inputs_json: String,
+    mocks_json: String,
+    on_checkpoint: js_sys::Function,
+) -> Result<String, String> {
+    ruleflow_engine::simulate_workflow_json_debug(
+        &workflow_json,
+        &decisions_json,
+        &inputs_json,
+        &mocks_json,
+        move |checkpoint| {
+            let callback = on_checkpoint.clone();
+            async move {
+                let json = serde_json::to_string(&checkpoint).map_err(|error| {
+                    ruleflow_engine::WorkflowDebugError::Cancelled(error.to_string())
+                })?;
+                let promise = callback
+                    .call1(&JsValue::UNDEFINED, &JsValue::from_str(&json))
+                    .map_err(|_| {
+                        ruleflow_engine::WorkflowDebugError::Cancelled("callback failed".into())
+                    })?;
+                wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise))
+                    .await
+                    .map_err(|_| {
+                        ruleflow_engine::WorkflowDebugError::Cancelled("checkpoint rejected".into())
+                    })?;
+                Ok(())
+            }
+        },
+    )
+    .await
+}

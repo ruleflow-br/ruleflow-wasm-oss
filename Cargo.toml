@@ -11,8 +11,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # Public engine snapshot; pinned for reproducible builds.
-ruleflow-engine = { git = "https://github.com/ruleflow-br/ruleflow-engine-oss.git", rev = "1e7898b92e3925d389418e0f88f57d2349c9491a", version = "0.12.1", package = "ruleflow-engine" }
+ruleflow-engine = { git = "https://github.com/ruleflow-br/ruleflow-engine-oss.git", rev = "2bac338c8d8780033573b071882e7441cfde9ebf", version = "0.12.2", package = "ruleflow-engine" }
 wasm-bindgen = "=0.2.125"
+wasm-bindgen-futures = "=0.4.75"
 js-sys = "=0.3.102"
 serde_json = "1.0.157"
 

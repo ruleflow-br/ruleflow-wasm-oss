@@ -79,6 +79,60 @@ def workflow_checks(page, url):
     expect(page.locator("#live-current")).to_contain_text("Completed")
     print("PASS workflow: ordered interpreter event stream, scoped parallel events, and recorded replay")
 
+    # Pause the actual interpreter at entry and nested breakpoint; compare
+    # scoped before/after snapshots with the normal execution result.
+    page.locator('[data-step="route"] [data-breakpoint="route"]').click()
+    page.locator('[data-step="fulfill"]').click()
+    page.get_by_role("button", name="Edit branch 1", exact=True).click()
+    page.locator('[data-step="settle"] [data-breakpoint="settle"]').click()
+    page.get_by_role("button", name="Parent workflow").click()
+    page.get_by_role("button", name="Debug workflow", exact=True).click()
+    expect(page.locator("#live-current")).to_contain_text("Paused before classify", timeout=20_000)
+    expect(page.locator("#live-counter")).to_have_text("1 events")
+    page.get_by_role("button", name="Before", exact=True).click()
+    expect(page.locator("#variable-content")).to_contain_text("order_total")
+    expect(page.locator("#variable-content")).not_to_contain_text("decisions")
+    # Wall-clock time spent paused must not advance the real interpreter.
+    page.wait_for_timeout(350)
+    expect(page.locator("#live-counter")).to_have_text("1 events")
+    page.get_by_role("button", name="Step into", exact=True).click()
+    expect(page.locator("#live-current")).to_contain_text("Paused before route", timeout=20_000)
+    expect(page.locator("#live-counter")).to_have_text("3 events")
+    page.get_by_role("button", name=re.compile("Inspect classify occurrence")).click()
+    page.get_by_role("button", name="After", exact=True).click()
+    expect(page.locator("#variable-content")).to_contain_text("EXPRESS")
+    page.get_by_role("button", name="Changes", exact=True).click()
+    expect(page.locator("#variable-content")).to_contain_text("/decisions")
+    page.get_by_role("button", name="Continue", exact=True).click()
+    expect(page.locator("#live-current")).to_contain_text("Paused before settle · breakpoint", timeout=20_000)
+    expect(page.locator("#scope-label")).to_contain_text("Branch 1")
+    expect(page.locator('[data-step="settle"]')).to_have_class(re.compile("paused"))
+    page.get_by_role("button", name="Before", exact=True).click()
+    expect(page.locator("#variable-content")).to_contain_text("reserved")
+    page.get_by_role("button", name="Continue", exact=True).click()
+    completed(page)
+    expect(page.locator("#timeline-count")).to_have_text("10 steps")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Download events", exact=True).click()
+    debug_events = json.loads(pathlib.Path(download.value.path()).read_text())["events"]
+    assert [e["trace"] for e in debug_events if e["event"] == "step_trace"] == trace["steps"]
+    assert debug_events[0]["snapshot"]["order_total"] == 85
+    assert debug_events[1]["snapshot"]["decisions"]["classify"]["route"] == "EXPRESS"
+    assert len([e for e in debug_events if e.get("pause_reason") == "breakpoint"]) == 2
+    assert all(a["elapsed_ms"] <= b["elapsed_ms"] for a,b in zip(debug_events,debug_events[1:]))
+    page.get_by_role("button", name="Parent workflow").click()
+    page.locator('[data-step="route"] [data-breakpoint="route"]').click()
+    page.locator('[data-step="fulfill"]').click()
+    page.get_by_role("button", name="Edit branch 1", exact=True).click()
+    page.locator('[data-step="settle"] [data-breakpoint="settle"]').click()
+    page.get_by_role("button", name="Parent workflow").click()
+    page.get_by_role("button", name="Debug workflow", exact=True).click()
+    expect(page.locator("#live-current")).to_contain_text("Paused before classify", timeout=20_000)
+    page.get_by_role("button", name="Stop", exact=True).click()
+    expect(page.locator("#result-state")).to_have_text("Stopped")
+    expect(page.locator("#engine-status-text")).to_have_text("WASM ready", timeout=40_000)
+    print("PASS workflow: true suspension, step into, root and nested breakpoints, before/after state, timeline, parity and stop")
+
     # Move a real SVG node with the pointer and verify its exported layout.
     node = page.locator('[data-step="classify"]')
     node.scroll_into_view_if_needed()
@@ -202,6 +256,24 @@ def workflow_checks(page, url):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "Workflow mobile page overflow"
     expect(page.get_by_role("button", name="Run workflow", exact=True)).to_be_visible()
     print("PASS workflow: engine validation, local project transfer/import, responsive layout")
+
+    page.set_viewport_size({"width":1440,"height":900})
+    for example, title, scenarios in [
+        ("credit","Credit application review",[("review","DECISION_OK","manual_review"),("routine","GATEWAY:default","record_assessment"),("identity_failure","CAUGHT:IdentityUnavailable","manual_review")]),
+        ("fraud","Transaction risk triage",[("high","GATEWAY:branch[0]","investigate"),("routine","GATEWAY:default","record_routine"),("large","GATEWAY:branch[1]","investigate")]),
+        ("document","Document approval",[("review","PARALLEL:2 branches","review_document"),("routine","GATEWAY:default","publish_document"),("archive_failure","CAUGHT:ArchiveUnavailable","record_exception")]),
+    ]:
+        page.locator("#example-select").select_option(example)
+        expect(page.locator("#workflow-select")).to_contain_text(title)
+        for scenario, reason, step in scenarios:
+            page.locator("#scenario").select_option(scenario)
+            page.get_by_role("button", name="Run workflow", exact=True).click()
+            completed(page)
+            expect(page.locator("#trace-content")).to_contain_text(reason)
+            expect(page.locator(f'[data-step="{step}"]')).to_have_class(re.compile("executed|caught"))
+        page.get_by_role("button", name="Compile ASL", exact=True).click()
+        expect(page.locator("#result-state")).to_have_text("Compiled",timeout=20_000)
+        print(f"PASS workflow example: {title}, three actual interpreter scenarios and ASL compilation")
 
 
 def run(site):

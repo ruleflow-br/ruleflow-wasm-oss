@@ -1,0 +1,173 @@
+{
+  "model_version": "0.1.0",
+  "decisions": [
+    {
+      "id": "fraud_triage",
+      "name": "Synthetic risk classification",
+      "inputs": [
+        {
+          "name": "risk_score",
+          "type": {
+            "kind": "integer"
+          },
+          "required": true
+        },
+        {
+          "name": "amount",
+          "type": {
+            "kind": "number"
+          },
+          "required": true
+        }
+      ],
+      "outputs": [
+        {
+          "name": "risk_level",
+          "type": {
+            "kind": "string"
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "type": "decision_table",
+          "id": "classify",
+          "hit_policy": "first",
+          "inputs": [
+            {
+              "expr": "risk_score"
+            },
+            {
+              "expr": "amount"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "risk_level"
+            }
+          ],
+          "rules": [
+            {
+              "id": "R1",
+              "when": [
+                ">= 80",
+                "-"
+              ],
+              "then": [
+                {
+                  "value": "HIGH"
+                }
+              ]
+            },
+            {
+              "id": "R2",
+              "when": [
+                "-",
+                ">= 10000"
+              ],
+              "then": [
+                {
+                  "value": "HIGH"
+                }
+              ]
+            },
+            {
+              "id": "R3",
+              "when": [
+                "-",
+                "-"
+              ],
+              "then": [
+                {
+                  "value": "ROUTINE"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "tests": [
+        {
+          "name": "High fictional risk",
+          "given": {
+            "risk_score": 92,
+            "amount": 120
+          },
+          "expect": {
+            "risk_level": "HIGH"
+          }
+        },
+        {
+          "name": "Routine fictional transaction",
+          "given": {
+            "risk_score": 15,
+            "amount": 100
+          },
+          "expect": {
+            "risk_level": "ROUTINE"
+          }
+        }
+      ]
+    }
+  ],
+  "schemas": [],
+  "workflows": [
+    {
+      "id": "fraud_triage",
+      "name": "Transaction risk triage",
+      "start": "assess_risk",
+      "steps": [
+        {
+          "type": "decision_task",
+          "id": "assess_risk",
+          "decision": "fraud_triage",
+          "next": "route_risk"
+        },
+        {
+          "type": "gateway",
+          "id": "route_risk",
+          "branches": [
+            {
+              "variable": "risk_score",
+              "op": "ge",
+              "value": 80,
+              "next": "investigate"
+            },
+            {
+              "variable": "amount",
+              "op": "ge",
+              "value": 10000,
+              "next": "investigate"
+            }
+          ],
+          "default": "record_routine"
+        },
+        {
+          "type": "human_task",
+          "id": "investigate",
+          "assignee": "review-team",
+          "next": "record_review"
+        },
+        {
+          "type": "service_task",
+          "id": "record_review",
+          "action": "mock-record-case",
+          "next": "done"
+        },
+        {
+          "type": "service_task",
+          "id": "record_routine",
+          "action": "mock-audit-event",
+          "next": "done"
+        },
+        {
+          "type": "end",
+          "id": "done"
+        }
+      ]
+    }
+  ],
+  "test_suites": [],
+  "environments": [],
+  "releases": []
+}

@@ -1,0 +1,218 @@
+{
+  "model_version": "0.1.0",
+  "decisions": [
+    {
+      "id": "document_priority",
+      "name": "Document review priority",
+      "inputs": [
+        {
+          "name": "requires_review",
+          "type": {
+            "kind": "boolean"
+          },
+          "required": true
+        },
+        {
+          "name": "pages",
+          "type": {
+            "kind": "integer"
+          },
+          "required": true
+        }
+      ],
+      "outputs": [
+        {
+          "name": "priority",
+          "type": {
+            "kind": "string"
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "type": "decision_table",
+          "id": "classify",
+          "hit_policy": "first",
+          "inputs": [
+            {
+              "expr": "requires_review"
+            },
+            {
+              "expr": "pages"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "priority"
+            }
+          ],
+          "rules": [
+            {
+              "id": "R1",
+              "when": [
+                "true",
+                "-"
+              ],
+              "then": [
+                {
+                  "value": "REVIEW"
+                }
+              ]
+            },
+            {
+              "id": "R2",
+              "when": [
+                "-",
+                ">= 50"
+              ],
+              "then": [
+                {
+                  "value": "LARGE"
+                }
+              ]
+            },
+            {
+              "id": "R3",
+              "when": [
+                "-",
+                "-"
+              ],
+              "then": [
+                {
+                  "value": "NORMAL"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "tests": [
+        {
+          "name": "Review required",
+          "given": {
+            "requires_review": true,
+            "pages": 4
+          },
+          "expect": {
+            "priority": "REVIEW"
+          }
+        },
+        {
+          "name": "Routine document",
+          "given": {
+            "requires_review": false,
+            "pages": 3
+          },
+          "expect": {
+            "priority": "NORMAL"
+          }
+        }
+      ]
+    }
+  ],
+  "schemas": [],
+  "workflows": [
+    {
+      "id": "document_approval",
+      "name": "Document approval",
+      "start": "classify_document",
+      "steps": [
+        {
+          "type": "decision_task",
+          "id": "classify_document",
+          "decision": "document_priority",
+          "next": "check_document"
+        },
+        {
+          "type": "parallel",
+          "id": "check_document",
+          "next": "route_approval",
+          "branches": [
+            {
+              "start": "verify_format",
+              "steps": [
+                {
+                  "type": "service_task",
+                  "id": "verify_format",
+                  "action": "mock-format-check",
+                  "next": "format_done"
+                },
+                {
+                  "type": "end",
+                  "id": "format_done"
+                }
+              ]
+            },
+            {
+              "start": "verify_signature",
+              "steps": [
+                {
+                  "type": "service_task",
+                  "id": "verify_signature",
+                  "action": "mock-signature-check",
+                  "next": "signature_done"
+                },
+                {
+                  "type": "end",
+                  "id": "signature_done"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "gateway",
+          "id": "route_approval",
+          "branches": [
+            {
+              "variable": "requires_review",
+              "op": "eq",
+              "value": true,
+              "next": "review_document"
+            }
+          ],
+          "default": "publish_document"
+        },
+        {
+          "type": "human_task",
+          "id": "review_document",
+          "assignee": "review-team",
+          "next": "publish_document"
+        },
+        {
+          "type": "service_task",
+          "id": "publish_document",
+          "action": "mock-archive-document",
+          "next": "done",
+          "catch": [
+            {
+              "errors": [
+                "ArchiveUnavailable"
+              ],
+              "next": "retry_wait"
+            }
+          ]
+        },
+        {
+          "type": "wait",
+          "id": "retry_wait",
+          "seconds": 5,
+          "next": "record_exception"
+        },
+        {
+          "type": "service_task",
+          "id": "record_exception",
+          "action": "mock-record-exception",
+          "next": "done"
+        },
+        {
+          "type": "end",
+          "id": "done"
+        }
+      ]
+    }
+  ],
+  "test_suites": [],
+  "environments": [],
+  "releases": []
+}
