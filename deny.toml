@@ -1,0 +1,33 @@
+# cargo-deny configuration for ruleflow-wasm.
+# Run with: cargo deny check
+# This file is config only; it does not run unless cargo-deny is invoked (e.g. in CI).
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[licenses]
+version = 2
+# RuleFlow Engine uses Apache-2.0. Review the licenses of workspace crates
+# and third-party dependencies; don't approve an unfamiliar license implicitly.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Check workspace licenses even though crates are not published to a registry.
+private = { ignore = false }
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = ["https://github.com/ruleflow-br/ruleflow-engine-oss.git"]

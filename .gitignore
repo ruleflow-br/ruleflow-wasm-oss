@@ -1,0 +1,18 @@
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Secrets / local env
+.env
+.env.*
+
+# Build artifacts
+/target
+pkg/
+node_modules/
+dist/
+build/
+cdk.out/
+*.log

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>RuleFlow engine — in-browser harness</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 60rem; }
+      pre { background: #0b1020; color: #d6e2ff; padding: 1rem; border-radius: 8px; overflow: auto; }
+      h1 { font-size: 1.25rem; }
+      .ok { color: #34d399; } .err { color: #f87171; }
+    </style>
+  </head>
+  <body>
+    <h1>RuleFlow engine — running in the browser (WASM)</h1>
+    <p>The same Rust engine that runs on the server, validating and simulating a
+       decision client-side. Build with <code>wasm-pack build --target web</code>,
+       then serve this directory and open <code>index.html</code>.</p>
+    <pre id="out">loading…</pre>
+
+    <script type="module">
+      import init, {
+        validate_project,
+        simulate_decision,
+        run_decision_tests,
+        model_version,
+      } from "./pkg/ruleflow_wasm.js";
+
+      const decision = {
+        id: "loan_eligibility",
+        name: "Loan eligibility",
+        inputs: [
+          { name: "credit_score", type: { kind: "integer" } },
+          { name: "income", type: { kind: "number" } },
+          { name: "age", type: { kind: "integer" } },
+        ],
+        outputs: [
+          { name: "risk_tier", type: { kind: "string" } },
+          { name: "approved", type: { kind: "boolean" } },
+          { name: "credit_limit", type: { kind: "number" } },
+        ],
+        nodes: [
+          { type: "decision_table", id: "risk", hit_policy: "first",
+            inputs: [{ expr: "credit_score" }, { expr: "income" }],
+            outputs: [{ name: "risk_tier" }],
+            rules: [
+              { id: "r1", when: ["[750..850]", ">= 50000"], then: [{ value: "LOW" }] },
+              { id: "r2", when: [">= 650", ">= 30000"], then: [{ value: "MEDIUM" }] },
+              { id: "r3", when: ["-", "-"], then: [{ value: "HIGH" }] },
+            ] },
+          { type: "expression", id: "base", output: "base_limit", expr: "income * 0.3" },
+          { type: "switch", id: "decide", output: "approved",
+            cases: [
+              { when: 'risk_tier = "LOW"', then: { value: true } },
+              { when: 'risk_tier = "MEDIUM" and age >= 21', then: { value: true } },
+            ],
+            default: { value: false } },
+          { type: "output", id: "out", bindings: [
+              { output: "risk_tier", value: { expr: "risk_tier" } },
+              { output: "approved", value: { expr: "approved" } },
+              { output: "credit_limit", value: { expr: "if(approved, base_limit, 0)" } },
+            ] },
+        ],
+        tests: [
+          { name: "prime", given: { credit_score: 780, income: 80000, age: 40 },
+            expect: { risk_tier: "LOW", approved: true, credit_limit: 24000 } },
+          { name: "young medium", given: { credit_score: 700, income: 40000, age: 19 },
+            expect: { risk_tier: "MEDIUM", approved: false, credit_limit: 0 } },
+        ],
+      };
+
+      const out = document.getElementById("out");
+      try {
+        await init();
+        const lines = [];
+        lines.push(`model_version: ${model_version()}`);
+
+        const project = { model_version: "0.1.0", decisions: [decision] };
+        const report = JSON.parse(validate_project(JSON.stringify(project)));
+        lines.push(`validation errors: ${report.errors.length}`);
+
+        const inputs = { credit_score: 780, income: 80000, age: 40 };
+        const trace = JSON.parse(
+          simulate_decision(JSON.stringify(decision), JSON.stringify(inputs))
+        );
+        lines.push(`inputs: ${JSON.stringify(inputs)}`);
+        lines.push(`outputs: ${JSON.stringify(trace.outputs)}`);
+        lines.push(`trace: ${trace.trace.map((t) => `${t.node_id}=${t.reason}`).join("  →  ")}`);
+
+        const tests = JSON.parse(run_decision_tests(JSON.stringify(decision)));
+        const passed = tests.cases.filter((c) => c.passed).length;
+        lines.push(`embedded tests: ${passed}/${tests.cases.length} passed`);
+
+        out.textContent = lines.join("\n");
+      } catch (e) {
+        out.innerHTML = `<span class="err">error: ${e}</span>`;
+      }
+    </script>
+  </body>
+</html>

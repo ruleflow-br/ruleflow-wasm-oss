@@ -1,0 +1,3 @@
+[net]
+# Public Git dependency; no credentials are required.
+git-fetch-with-cli = true

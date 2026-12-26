@@ -1,0 +1,24 @@
+[package]
+name = "ruleflow-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "WebAssembly bindings over the RuleFlow engine façade"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Public engine release; Cargo.lock pins the resolved commit.
+ruleflow-engine = { git = "https://github.com/ruleflow-br/ruleflow-engine-oss.git", tag = "v0.12.0", package = "ruleflow-engine" }
+wasm-bindgen = "=0.2.125"
+serde_json = "1.0.157"
+
+[dev-dependencies]
+wasm-bindgen-test = "=0.3.75"
+serde_json = "1.0.157"
+
+[profile.release]
+opt-level = "s"
+lto = true

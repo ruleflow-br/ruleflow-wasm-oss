@@ -1,0 +1,44 @@
+//! WebAssembly bindings over the RuleFlow engine façade.
+//!
+//! This is the only crate that touches `wasm-bindgen`, keeping the engine
+//! crates pure Rust. Everything here is a thin JSON-in / JSON-out wrapper over
+//! [`ruleflow_engine`]; the actual rule semantics run unchanged from the same
+//! Rust code that the backend uses, which is what guarantees browser↔server
+//! parity.
+
+use wasm_bindgen::prelude::*;
+
+/// Validate a RuleFlow project (JSON). Returns a `ValidationReport` as JSON.
+#[wasm_bindgen]
+pub fn validate_project(project_json: &str) -> Result<String, String> {
+    let report = ruleflow_engine::validate_project_json(project_json)?;
+    serde_json::to_string(&report).map_err(|e| e.to_string())
+}
+
+/// Simulate a decision (JSON) against inputs (JSON object).
+/// Returns a `TraceResult` (outputs + node-level trace) as JSON.
+#[wasm_bindgen]
+pub fn simulate_decision(decision_json: &str, inputs_json: &str) -> Result<String, String> {
+    let trace = ruleflow_engine::simulate_decision_json(decision_json, inputs_json)?;
+    serde_json::to_string(&trace).map_err(|e| e.to_string())
+}
+
+/// Run a decision's embedded test cases (JSON). Returns a `TestReport` as JSON.
+#[wasm_bindgen]
+pub fn run_decision_tests(decision_json: &str) -> Result<String, String> {
+    let report = ruleflow_engine::run_decision_tests_json(decision_json)?;
+    serde_json::to_string(&report).map_err(|e| e.to_string())
+}
+
+/// Quick expression syntax check — for live editor feedback. Throws the error
+/// message on failure.
+#[wasm_bindgen]
+pub fn check_expression(src: &str) -> Result<(), String> {
+    ruleflow_engine::check_expression(src)
+}
+
+/// The RuleFlow Model version this engine build interprets.
+#[wasm_bindgen]
+pub fn model_version() -> String {
+    ruleflow_engine::MODEL_VERSION.to_string()
+}
