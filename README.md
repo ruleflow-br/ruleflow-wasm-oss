@@ -1,10 +1,10 @@
 # RuleFlow WASM
 
-**Run RuleFlow's Rust decision engine directly in WebAssembly.**
+**Run RuleFlow's Rust decision and workflow engine directly in WebAssembly.**
 
 [![CI](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/ci.yml) [![Security](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/security.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/ruleflow-br/ruleflow-wasm-oss/blob/main/LICENSE) [![Engine](https://img.shields.io/badge/engine-v0.12.0-blue)](https://github.com/ruleflow-br/ruleflow-engine-oss/releases/tag/v0.12.0)
 
-**[Launch the interactive RuleFlow Playground](https://ruleflow-br.github.io/ruleflow-wasm-oss/)** — edit decision tables and expressions, execute the actual Rust engine in WebAssembly, and inspect the evaluation trace. No account, backend or AWS infrastructure required.
+**[Launch the interactive RuleFlow Playground](https://ruleflow-br.github.io/ruleflow-wasm-oss/)** — edit decisions and visual workflows, execute the actual Rust engine in WebAssembly, and inspect evaluation traces. [Open Workflow Studio](https://ruleflow-br.github.io/ruleflow-wasm-oss/workflow.html). No account, backend or AWS infrastructure required.
 
 Thin WebAssembly bindings over the [RuleFlow Engine](https://github.com/ruleflow-br/ruleflow-engine-oss) façade, consumed from its public v0.12.0 Git tag. The browser playground evaluates models locally; no backend API, hosted service or cloud account is required. The wrapper package version is `0.1.0`; engine package version and model version are separate.
 
@@ -22,6 +22,8 @@ Development was human-led with AI-assisted tooling.
 | `validate_project(json)` | validate a project → `ValidationReport` JSON |
 | `simulate_decision(decisionJson, inputsJson)` | run a decision → `TraceResult` JSON (outputs + trace) |
 | `run_decision_tests(decisionJson)` | run embedded tests → `TestReport` JSON |
+| `simulate_workflow(workflowJson, decisionsJson, inputsJson, mocksJson)` | run a workflow → ordered step trace and final state JSON |
+| `compile_workflow(workflowJson)` | compile to ASL JSON without deployment |
 | `check_expression(src)` | syntax check; throws on error |
 | `model_version()` | RuleFlow Model version string |
 
@@ -35,7 +37,18 @@ The browser playground runs the **actual public RuleFlow Engine v0.12.0** throug
 - Run embedded decision cases to see actual pass/fail outcomes and expected/actual values.
 - Import and export local project JSON (up to 512 KiB); export results/traces or copy outputs. Edits live in the tab and are **not** sent to a server.
 
-All presets are synthetic technical examples, not operational policies. In particular, never use the loan fixture for real lending decisions. The playground executes individual decisions: it does not deploy or execute external workflow tasks. The worker is restarted if an evaluation exceeds its browser-side time limit. WebAssembly module loading requires a current browser and the static built assets.
+All presets are synthetic technical examples, not operational policies. In particular, never use the loan fixture for real lending decisions. The playground executes decisions and interprets workflows locally; it does not deploy or invoke external workflow tasks. The worker is restarted if an evaluation exceeds its browser-side time limit. WebAssembly module loading requires a current browser and the static built assets.
+
+## Workflow Studio
+
+[Launch Workflow Studio](https://ruleflow-br.github.io/ruleflow-wasm-oss/workflow.html) to create a state machine visually using the same model as the Rust interpreter. The original RuleFlow Studio logo (dark/light SVGs) and brand palette (Flame, Amber, Carbon and Paper) are used with permission; the static interface is adapted for this open-source playground.
+
+- Create workflows in a project; add, select, rename, delete and connect decision, service, human, gateway, parallel, wait and end steps. Set the entry point and configure ordered gateway branches, default targets, task parameters, retry/catch, and nested parallel branches. The graph lays out the model automatically; the inspector edits its canonical JSON.
+- Run the order-fulfillment example using expedited, standard and mocked failure scenarios. Edit the state or task mock object and execute the actual `simulate_workflow_json` Rust façade. Executed nodes are highlighted and each trace entry displays the engine's step ID, type, reason and bindings. Inspect final state and download the complete trace.
+- Use **Compile ASL** to generate the actual AWS Step Functions definition locally and export it; this never deploys a state machine.
+- Transfer a complete project between Decisions and Workflows using **Open in workflows** / **Edit project decisions**, or import/export JSON. The explicit transfer uses one-time, same-tab session storage (removed on receipt); only the theme preference is persistent. No project data is transmitted to a backend.
+
+**Simulation scope:** services and human tasks are mocked, waits are instantaneous, retry policies compile to ASL but the deterministic interpreter does not replay retries, and gateway comparisons read top-level state fields. The engine returns the full ordered trace for successful or caught-error flows; uncaught failures return an error without a partial trace. The public interpreter is unchanged at v0.12.0. The automatic graph shows up to 100 steps per scope and the result panel the first 500 trace entries (export retains the full trace).
 
 ## Build and run
 
@@ -62,11 +75,11 @@ python3 -m playwright install --with-deps chromium
 python3 scripts/test_playground.py --site dist
 ```
 
-The test serves the generated static distribution under a GitHub Pages-like project path, exercises the actual WASM binary in Chromium, edits rule conditions and expressions, verifies trace changes, runs embedded cases, checks model validation and malformed JSON, imports and exports local data, and checks the responsive layout. The [Pages workflow](.github/workflows/pages.yml) builds and tests before deployment to GitHub Pages on `main`. The site uses public GitHub Pages and standard public-repository runners, subject to GitHub's service limits; no AWS or paid runtime is provisioned.
+The test serves the generated static distribution under a GitHub Pages-like project path, exercises the actual WASM binary in Chromium, edits rule conditions and expressions, verifies trace changes, runs embedded cases, checks model validation and malformed JSON, imports and exports local data, and checks the responsive layout, plus both original brand variants, workflow creation, branching, nested parallel paths, caught mock failures, the final state, ASL compilation and project transfer. The [Pages workflow](.github/workflows/pages.yml) builds and tests before deployment to GitHub Pages on `main`. The site uses public GitHub Pages and standard public-repository runners, subject to GitHub's service limits; no AWS or paid runtime is provisioned.
 
 ## Test (parity, in wasm)
 
-Runs four tests executing the WASM binary in Node: simulation and trace, embedded decision cases, validation errors and expression syntax. This verifies selected behavior rather than every browser environment:
+Runs decision and workflow tests executing the WASM binary in Node: simulation and trace, embedded decision cases, validation errors and expression syntax. This verifies selected behavior rather than every browser environment:
 
 ```sh
 cargo install wasm-bindgen-cli --version 0.2.125 --locked   # provides the test runner

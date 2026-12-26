@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101c28">
+  <meta name="theme-color" content="#12100E">
   <meta name="description" content="Edit and execute deterministic decision rules with the actual RuleFlow Rust engine compiled to WebAssembly.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>RuleFlow Playground — Interactive rule engine</title>
@@ -14,12 +14,14 @@
   <a class="skip-link" href="#workspace">Skip to playground</a>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
-      <div><a class="brand-name" href="./">RuleFlow <span>Playground</span></a><div class="brand-caption">Deterministic decision engine</div></div>
+      <img class="brand-logo" src="./playground/logo-symbol-color-dark.svg" alt="" width="44" height="44">
+      <div><a class="brand-name" href="./">RuleFlow <span>Playground</span></a><div class="brand-caption">Decision &amp; workflow engine</div></div>
     </div>
+    <nav class="mode-nav" aria-label="Playground modes"><a href="./" aria-current="page">Decisions</a><a href="./workflow.html">Workflows</a></nav>
     <nav aria-label="Resources">
       <span class="engine-indicator" id="engine-status" role="status"><span class="status-dot" aria-hidden="true"></span><span id="engine-status-text">Loading WebAssembly</span></span>
       <a class="nav-link" href="https://github.com/ruleflow-br/ruleflow-engine-oss/releases/tag/v0.12.0" target="_blank" rel="noopener">Engine v0.12.0</a>
+      <button class="theme-button" id="theme-toggle" type="button" aria-label="Switch theme">Light theme</button>
       <a class="source-link" href="https://github.com/ruleflow-br/ruleflow-wasm-oss" target="_blank" rel="noopener">View source <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
@@ -33,6 +35,7 @@
       <div class="toolbar-actions">
         <button id="import-project" class="button secondary" type="button">Import JSON</button>
         <button id="export-project" class="button secondary" type="button">Export project</button>
+        <button id="open-workflows" class="button secondary" type="button">Open in workflows</button>
         <button id="reset-project" class="button subtle" type="button">Reset example</button>
         <input id="file-input" type="file" accept=".json,application/json" hidden>
       </div>
@@ -102,9 +105,10 @@
       <div><strong>Model-driven evaluation.</strong> Visual edits modify the same project JSON interpreted by the engine. The trace reports actual node bindings and reason codes.</div>
       <a href="https://github.com/ruleflow-br/ruleflow-engine-oss/blob/main/docs/architecture.md" target="_blank" rel="noopener">Engine architecture ↗</a>
     </section>
-    <footer class="footer"><span>RuleFlow · Apache-2.0 · Model inputs stay in this tab. Use synthetic data only.</span><span><a href="https://github.com/ruleflow-br" target="_blank" rel="noopener">GitHub organization</a> · <a href="https://github.com/ruleflow-br/ruleflow-wasm-oss/blob/main/LICENSE" target="_blank" rel="noopener">License</a></span></footer>
+    <footer class="footer"><span>RuleFlow · Apache-2.0 · Model data stays in your browser. Use synthetic data only.</span><span><a href="https://github.com/ruleflow-br" target="_blank" rel="noopener">GitHub organization</a> · <a href="https://github.com/ruleflow-br/ruleflow-wasm-oss/blob/main/LICENSE" target="_blank" rel="noopener">License</a></span></footer>
   </main>
   <noscript><p class="noscript">JavaScript and WebAssembly are required to use RuleFlow Playground.</p></noscript>
+  <script type="module" src="./playground/brand.js"></script>
   <script type="module" src="./playground/app.js"></script>
 </body>
 </html>

@@ -14,7 +14,7 @@ try {
 }
 
 self.addEventListener("message", ({ data }) => {
-  const { id, action, project, decisionIndex, inputs } = data;
+  const { id, action, project, decisionIndex, workflowIndex, inputs, mocks } = data;
   let validation;
   let phase = "validation";
   try {
@@ -22,6 +22,17 @@ self.addEventListener("message", ({ data }) => {
     validation = parse(engine.validate_project(stringify(project)));
     if (action === "validate" || validation.errors.length) {
       self.postMessage({ type: "result", id, validation, blocked: validation.errors.length > 0 });
+      return;
+    }
+    if (action === "workflow" || action === "compile") {
+      const workflow = project.workflows?.[workflowIndex];
+      if (!workflow) throw new Error("Select an existing workflow.");
+      const start = performance.now();
+      phase = action === "workflow" ? "workflow evaluation" : "ASL compilation";
+      const result = action === "workflow"
+        ? parse(engine.simulate_workflow(stringify(workflow), stringify(project.decisions || []), stringify(inputs), stringify(mocks || {})))
+        : parse(engine.compile_workflow(stringify(workflow)));
+      self.postMessage({ type: "result", id, validation, result, elapsed: performance.now() - start });
       return;
     }
     const decision = project.decisions[decisionIndex];

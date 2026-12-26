@@ -42,3 +42,20 @@ pub fn check_expression(src: &str) -> Result<(), String> {
 pub fn model_version() -> String {
     ruleflow_engine::MODEL_VERSION.to_string()
 }
+
+/// Simulate a workflow through the public Rust interpreter, including task mocks.
+#[wasm_bindgen]
+pub fn simulate_workflow(
+    workflow_json: &str,
+    decisions_json: &str,
+    inputs_json: &str,
+    mocks_json: &str,
+) -> Result<String, String> {
+    ruleflow_engine::simulate_workflow_json(workflow_json, decisions_json, inputs_json, mocks_json)
+}
+
+/// Compile a workflow into an AWS Step Functions definition, without deployment.
+#[wasm_bindgen]
+pub fn compile_workflow(workflow_json: &str) -> Result<String, String> {
+    ruleflow_engine::compile_workflow_json(workflow_json)
+}

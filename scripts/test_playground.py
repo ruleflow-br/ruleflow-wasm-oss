@@ -21,6 +21,126 @@ def validate_outputs(page, route, fee):
     expect(page.locator('[data-output="shipping_fee"]')).to_have_text(str(fee))
 
 
+def workflow_checks(page, url):
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.get_by_role("link", name="Workflows", exact=True).click()
+    expect(page).to_have_url(re.compile(r"workflow\.html$"))
+    expect(page.locator("#engine-status-text")).to_have_text("WASM ready", timeout=40_000)
+    expect(page.locator("#workflow-select")).to_contain_text("Order fulfillment")
+    expect(page.locator(".brand-logo")).to_have_attribute("src", re.compile("logo-symbol-color-dark"))
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(18, 16, 14)"
+    page.get_by_role("button", name="Switch theme").click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "light")
+    expect(page.locator(".brand-logo")).to_have_attribute("src", re.compile("logo-symbol-color-light"))
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(250, 247, 242)"
+    page.get_by_role("button", name="Switch theme").click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    print("PASS workflow: original RuleFlow logo and dark/light palette")
+    page.get_by_role("button", name="Run workflow", exact=True).click()
+    completed(page)
+    expect(page.locator("#trace-content")).to_contain_text("DECISION_OK")
+    expect(page.locator("#trace-content")).to_contain_text("GATEWAY:branch[0]")
+    expect(page.locator("#trace-content")).to_contain_text("MOCKED:custom")
+    expect(page.locator("#trace-content")).to_contain_text("PARALLEL[0]:WAIT")
+    expect(page.locator('[data-step="express_dispatch"]')).to_have_class(re.compile("executed"))
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Download trace", exact=True).click()
+    trace = json.loads(pathlib.Path(download.value.path()).read_text())
+    assert trace["state"]["decisions"]["classify"]["route"] == "EXPRESS"
+    assert trace["state"]["tasks"]["express_dispatch"]["tracking_id"] == "DEMO-1001"
+    assert len(trace["state"]["tasks"]["fulfill"]) == 2
+    assert trace["steps"][-1]["reason"] == "END"
+    page.get_by_role("tab", name="Final state", exact=True).click()
+    expect(page.locator("#state-content")).to_contain_text("DEMO-1001")
+    page.locator('[data-step="fulfill"]').click()
+    page.get_by_role("button", name="Edit branch 1", exact=True).click()
+    expect(page.locator('[data-step="settle"]')).to_have_class(re.compile("executed"))
+    expect(page.locator("#scope-label")).to_contain_text("Branch 1")
+    page.get_by_role("button", name="Parent workflow").click()
+    print("PASS workflow: real branching, nested parallel/wait traces, final state and trace download")
+
+    page.locator("#scenario").select_option("standard")
+    page.get_by_role("button", name="Run workflow", exact=True).click()
+    completed(page)
+    expect(page.locator("#trace-content")).to_contain_text("GATEWAY:default")
+    expect(page.locator('[data-step="manual_review"]')).to_have_class(re.compile("executed"))
+    page.locator("#scenario").select_option("failure")
+    page.get_by_role("button", name="Run workflow", exact=True).click()
+    completed(page)
+    expect(page.locator("#trace-content")).to_contain_text("FAILED:DispatchUnavailable")
+    expect(page.locator("#trace-content")).to_contain_text("CAUGHT:DispatchUnavailable")
+    expect(page.locator('[data-step="manual_review"]')).to_have_class(re.compile("executed"))
+    print("PASS workflow: gateway default and caught mock failure")
+
+    # Change graph connections and branch values, then run actual WASM again.
+    page.locator("#scenario").select_option("express")
+    page.locator('[data-step="route"]').click()
+    field = page.get_by_role("textbox", name="Branch 1 value (JSON)", exact=True)
+    field.fill("false")
+    field.press("Tab")
+    page.get_by_role("button", name="Run workflow", exact=True).click()
+    completed(page)
+    expect(page.locator("#trace-content")).to_contain_text("GATEWAY:default")
+    expect(page.locator('[data-step="manual_review"]')).to_have_class(re.compile("executed"))
+    page.get_by_role("button", name="Compile ASL", exact=True).click()
+    expect(page.locator("#result-state")).to_have_text("Compiled", timeout=20_000)
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Download ASL", exact=True).click()
+    asl = json.loads(pathlib.Path(download.value.path()).read_text())
+    assert asl["States"]["route"]["Choices"][0]["BooleanEquals"] is False
+    assert asl["States"]["fulfill"]["Type"] == "Parallel"
+    print("PASS workflow: visual gateway edit changes actual Rust execution and ASL")
+
+    # Create a workflow entirely via visual commands.
+    page.get_by_role("button", name="+ New workflow", exact=True).click()
+    expect(page.locator("#workflow-select")).to_contain_text("New workflow")
+    page.get_by_role("combobox", name="Step type", exact=True).select_option("wait")
+    page.get_by_role("button", name="+ Add step", exact=True).click()
+    step_id = page.get_by_role("textbox", name="Step ID", exact=True)
+    step_id.fill("delay")
+    step_id.press("Tab")
+    expect(page.locator('[data-step="delay"]')).to_be_visible()
+    page.get_by_role("combobox", name="Next step", exact=True).select_option("end")
+    page.get_by_role("button", name="Set as start", exact=True).click()
+    page.get_by_role("button", name="Run workflow", exact=True).click()
+    completed(page)
+    expect(page.locator("#trace-content")).to_contain_text("delay")
+    expect(page.locator("#trace-content")).to_contain_text("WAIT")
+    expect(page.locator("#trace-count")).to_have_text("2")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Export project", exact=True).click()
+    exported = json.loads(pathlib.Path(download.value.path()).read_text())
+    assert exported["workflows"][-1]["start"] == "delay"
+    assert any(s["id"] == "delay" and s["next"] == "end" for s in exported["workflows"][-1]["steps"])
+    print("PASS workflow: visual creation, rename, connection, entry point, execution and project export")
+
+    page.get_by_role("tab", name="Project JSON", exact=True).click()
+    source = page.get_by_role("textbox", name="Project JSON", exact=True)
+    project = json.loads(source.input_value())
+    project["workflows"][-1]["start"] = "missing"
+    source.fill(json.dumps(project))
+    page.get_by_role("button", name="Validate", exact=True).click()
+    expect(page.locator("#result-state")).to_have_text("Invalid model", timeout=20_000)
+    expect(page.locator("#validation-content")).to_contain_text("WORKFLOW_INVALID")
+    source.fill(json.dumps(exported))
+    page.get_by_role("button", name="Apply & format JSON", exact=True).click()
+    page.get_by_role("button", name="Edit project decisions", exact=True).click()
+    expect(page).to_have_url(re.compile(r"index\.html$"))
+    expect(page.locator("#engine-status-text")).to_have_text("WASM ready", timeout=40_000)
+    expect(page.locator("#decision-select")).to_contain_text("Order routing")
+    page.get_by_role("button", name="Open in workflows", exact=True).click()
+    expect(page).to_have_url(re.compile(r"workflow\.html$"))
+    expect(page.locator("#workflow-select")).to_contain_text("New workflow")
+    page.locator("#workflow-select").select_option("1")
+    expect(page.locator('[data-step="delay"]')).to_be_visible()
+    page.locator("#file-input").set_input_files({"name":"workflow.json","mimeType":"application/json","buffer":json.dumps(exported).encode()})
+    expect(page.locator("#workflow-select")).to_contain_text("New workflow")
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "Workflow mobile page overflow"
+    expect(page.get_by_role("button", name="Run workflow", exact=True)).to_be_visible()
+    print("PASS workflow: engine validation, local project transfer/import, responsive layout")
+
+
 def run(site):
     with tempfile.TemporaryDirectory() as tmp:
         # Simulates a GitHub Pages project site, not a root-domain deployment.
@@ -129,6 +249,7 @@ def run(site):
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "Mobile viewport has horizontal page overflow"
                 expect(page.get_by_role("button", name="Run decision", exact=True)).to_be_visible()
                 print("PASS: mobile layout, no horizontal page overflow")
+                workflow_checks(page, url)
                 assert not external_requests, f"Unexpected external requests: {external_requests}"
                 assert not errors, f"Browser errors: {errors}"
                 print("PASS: all resources served from project subpath; no external requests")

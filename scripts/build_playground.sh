@@ -8,8 +8,8 @@ wasm-bindgen target/wasm32-unknown-unknown/release/ruleflow_wasm.wasm \
   --out-dir pkg --target web
 rm -rf dist
 mkdir -p dist/playground
-cp index.html LICENSE NOTICE dist/
-cp playground/*.js playground/*.css playground/*.json playground/icon.svg dist/playground/
+cp index.html workflow.html LICENSE NOTICE dist/
+cp playground/*.js playground/*.css playground/*.json playground/*.svg dist/playground/
 cp -R pkg dist/pkg
 touch dist/.nojekyll
 test -s dist/pkg/ruleflow_wasm_bg.wasm

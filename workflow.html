@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12100E">
+  <meta name="description" content="Create, edit and simulate RuleFlow workflows using the actual Rust engine in WebAssembly.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>RuleFlow Playground — Workflow Studio</title>
+  <link rel="icon" href="./playground/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./playground/styles.css">
+  <link rel="stylesheet" href="./playground/workflow.css">
+</head>
+<body>
+<a class="skip-link" href="#workspace">Skip to workflow editor</a>
+<header class="topbar">
+  <div class="brand"><img class="brand-logo" src="./playground/logo-symbol-color-dark.svg" alt="" width="44" height="44"><div><a class="brand-name" href="./">RuleFlow <span>Playground</span></a><div class="brand-caption">Decision &amp; workflow engine</div></div></div>
+  <nav class="mode-nav" aria-label="Playground modes"><a href="./">Decisions</a><a href="./workflow.html" aria-current="page">Workflows</a></nav>
+  <nav aria-label="Resources">
+    <span class="engine-indicator" id="engine-status" role="status"><span class="status-dot" aria-hidden="true"></span><span id="engine-status-text">Loading WebAssembly</span></span>
+    <a class="nav-link" href="https://github.com/ruleflow-br/ruleflow-engine-oss/releases/tag/v0.12.0" target="_blank" rel="noopener">Engine v0.12.0</a>
+    <button class="theme-button" id="theme-toggle" type="button" aria-label="Switch theme">Light theme</button>
+    <a class="source-link" href="https://github.com/ruleflow-br/ruleflow-wasm-oss" target="_blank" rel="noopener">View source ↗</a>
+  </nav>
+</header>
+<main id="workspace" class="workflow-main">
+  <section class="intro workflow-intro"><div><h1>Workflow Studio</h1><p>Build a state machine, connect steps, and inspect the actual Rust execution trace. Simulate with local task mocks, or compile to AWS Step Functions ASL without deploying anything.</p></div><div class="privacy-note"><span class="privacy-symbol" aria-hidden="true">◉</span><div><strong>Runs in your browser</strong><p>WebAssembly · no cloud account</p></div></div></section>
+  <section class="toolbar workflow-toolbar" aria-label="Workflow project controls">
+    <label class="preset-field" for="workflow-select"><span>Workflow</span><select id="workflow-select"></select></label>
+    <div class="toolbar-actions">
+      <button id="new-workflow" class="button secondary" type="button">+ New workflow</button>
+      <button id="import-project" class="button secondary" type="button">Import JSON</button>
+      <button id="export-project" class="button secondary" type="button">Export project</button>
+      <button id="edit-decisions" class="button secondary" type="button">Edit project decisions</button>
+      <button id="reset-project" class="button subtle" type="button">Reset example</button>
+      <input id="file-input" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div class="toolbar-actions run-actions">
+      <button id="validate-model" class="button secondary" type="button" disabled>Validate</button>
+      <button id="compile-workflow" class="button secondary" type="button" disabled>Compile ASL</button>
+      <button id="run-workflow" class="button primary" type="button" disabled><span aria-hidden="true">▶</span> Run workflow</button>
+    </div>
+  </section>
+  <div id="notice" class="notice" role="status" hidden></div>
+  <section class="panel workflow-editor" aria-labelledby="editor-heading">
+    <div class="panel-head"><div><h2 id="editor-heading">Workflow builder</h2><p class="small muted" id="workflow-summary"></p></div><div class="tabs editor-tabs" role="tablist" aria-label="Workflow editor"><button type="button" role="tab" id="editor-visual" aria-controls="visual-view" aria-selected="true">Visual editor</button><button type="button" role="tab" id="editor-json" aria-controls="json-view" aria-selected="false" tabindex="-1">Project JSON</button></div></div>
+    <div id="visual-view" role="tabpanel" aria-labelledby="editor-visual" class="builder-grid">
+      <div class="graph-pane">
+        <div class="graph-tools">
+          <label class="small-label" for="step-type">Add step</label>
+          <select id="step-type" aria-label="Step type"><option value="decision_task">Decision task</option><option value="service_task">Service task</option><option value="human_task">Human task</option><option value="gateway">Gateway</option><option value="parallel">Parallel</option><option value="wait">Wait</option><option value="end">End</option></select>
+          <button id="add-step" class="button secondary compact" type="button">+ Add step</button>
+          <button id="up-scope" class="button secondary compact" type="button" hidden>← Parent workflow</button>
+          <span id="scope-label" class="mono small muted"></span>
+        </div>
+        <div class="graph-scroll" id="graph-scroll"><svg id="workflow-graph" xmlns="http://www.w3.org/2000/svg" aria-label="Workflow graph" role="group"></svg><p id="graph-empty" class="empty-state" hidden>Create a workflow to add and connect steps.</p></div>
+        <div class="graph-footer"><span><i class="legend-dot selected"></i> Selected</span><span><i class="legend-dot executed"></i> Executed</span><span><i class="legend-dot start"></i> Start</span><span class="muted">Select a step to configure it. Scroll the graph if needed.</span></div>
+      </div>
+      <aside class="inspector" aria-label="Workflow and step properties">
+        <details class="workflow-settings" id="workflow-settings"><summary>Workflow properties</summary><div class="inspector-fields" id="workflow-fields"></div></details>
+        <div class="inspector-title"><h3>Step inspector</h3><span id="selected-type" class="mono small muted"></span></div>
+        <div id="step-fields" class="inspector-fields"></div>
+      </aside>
+    </div>
+    <div id="json-view" role="tabpanel" aria-labelledby="editor-json" class="editor-content" hidden><div class="json-toolbar"><span class="small muted">Edit the canonical project, including decisions and nested workflows.</span><button id="apply-json" class="button secondary compact" type="button">Apply &amp; format JSON</button></div><label for="project-json" class="sr-only">Project JSON</label><textarea id="project-json" class="code-editor" spellcheck="false" wrap="off"></textarea></div>
+  </section>
+  <div class="workflow-execution">
+    <section class="panel" aria-labelledby="input-heading"><div class="panel-head"><h2 id="input-heading">Simulation inputs</h2><span class="mono version">LOCAL</span></div><div class="panel-body">
+      <label for="scenario" class="small-label">Scenario</label><select id="scenario"><option value="express">Expedited order</option><option value="standard">Standard order</option><option value="failure">Mock service failure</option><option value="custom">Custom</option></select>
+      <p class="small muted" id="scenario-description"></p>
+      <label for="input-json" class="small-label">Input state (JSON)</label><textarea id="input-json" class="code-editor input-editor" spellcheck="false" wrap="off"></textarea>
+      <label for="mocks-json" class="small-label">Task mocks (JSON)</label><textarea id="mocks-json" class="code-editor input-editor mock-editor" spellcheck="false" wrap="off"></textarea>
+      <p class="small muted">Service and human tasks are simulated, not invoked. Wait steps do not sleep. Retry policies compile to ASL; retries are not replayed by the local interpreter.</p>
+    </div></section>
+    <section class="panel" aria-labelledby="result-heading"><div class="panel-head result-head"><h2 id="result-heading">Execution result</h2><span id="result-state" class="result-state">Waiting</span></div>
+      <div id="result-message" class="result-message" role="status">Load the engine, then run the workflow.</div>
+      <div class="tabs result-tabs" role="tablist" aria-label="Workflow results">
+        <button type="button" role="tab" id="tab-trace" aria-controls="trace-view" aria-selected="true">Trace <span id="trace-count" class="count"></span></button>
+        <button type="button" role="tab" id="tab-state" aria-controls="state-view" aria-selected="false" tabindex="-1">Final state</button>
+        <button type="button" role="tab" id="tab-validation" aria-controls="validation-view" aria-selected="false" tabindex="-1">Validation <span id="error-count" class="count"></span></button>
+        <button type="button" role="tab" id="tab-asl" aria-controls="asl-view" aria-selected="false" tabindex="-1">ASL</button>
+      </div>
+      <div class="result-content" id="trace-view" role="tabpanel" aria-labelledby="tab-trace"><div id="trace-content" class="empty-state">Run a workflow to inspect its ordered step trace.</div><button id="download-trace" class="button secondary compact" type="button" hidden>Download trace</button></div>
+      <div class="result-content" id="state-view" role="tabpanel" aria-labelledby="tab-state" hidden><div id="state-content" class="empty-state">Run a workflow to inspect its final state.</div></div>
+      <div class="result-content" id="validation-view" role="tabpanel" aria-labelledby="tab-validation" hidden><div id="validation-content" class="empty-state">Validate the complete RuleFlow project.</div></div>
+      <div class="result-content" id="asl-view" role="tabpanel" aria-labelledby="tab-asl" hidden><div id="asl-content" class="empty-state">Compile the selected workflow to inspect ASL.</div><button id="download-asl" class="button secondary compact" type="button" hidden>Download ASL</button></div>
+    </section>
+  </div>
+  <footer class="footer"><span>RuleFlow · Apache-2.0 · Model data stays in your browser. Use synthetic data only.</span><span><a href="https://github.com/ruleflow-br" target="_blank" rel="noopener">GitHub organization</a> · <a href="https://github.com/ruleflow-br/ruleflow-engine-oss/blob/main/docs/architecture.md" target="_blank" rel="noopener">Architecture</a></span></footer>
+</main>
+<noscript><p class="noscript">JavaScript and WebAssembly are required to use Workflow Studio.</p></noscript>
+<script type="module" src="./playground/brand.js"></script>
+<script type="module" src="./playground/workflow.js"></script>
+</body>
+</html>

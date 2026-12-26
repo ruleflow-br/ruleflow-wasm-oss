@@ -1,4 +1,5 @@
 import { PRESETS } from "./presets.js";
+import { openProject, takeProject } from "./project-transfer.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -685,6 +686,10 @@ async function start() {
       note("Project imported locally. Select a decision and validate before running.");
     } catch (e) { note(errText(e), "error"); }
   });
+  $("open-workflows").addEventListener("click", () => {
+    try { syncRaw(); if (!state.project) throw new Error("Load a project first."); openProject(state.project, "workflow.html"); }
+    catch (e) { note(errText(e) + " — export the project if tab storage is unavailable.", "error"); }
+  });
   $("export-project").addEventListener("click", () => {
     if (!state.project) { note("Load a project first.", "error"); return; }
     try { syncRaw(); download("ruleflow-project.json", state.project); note("Project exported locally."); }
@@ -735,6 +740,13 @@ async function start() {
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); dispatchAction("run"); }
   });
   initWorker();
-  await loadPreset("order", true);
+  const transferred = takeProject();
+  if (transferred) {
+    try {
+      applyProject(checkProject(transferred), "imported");
+      $("preset").value = "imported";
+      note("Project transferred locally from the workflow editor.");
+    } catch (e) { note(errText(e), "error"); await loadPreset("order", true); }
+  } else await loadPreset("order", true);
 }
 start().catch(error => note(errText(error), "error"));
