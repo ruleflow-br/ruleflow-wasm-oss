@@ -1,10 +1,12 @@
 # RuleFlow WASM
 
-**Run RuleFlow's Rust decision and workflow engine directly in WebAssembly.**
+**A browser-native decision editor and visual workflow debugger powered by the actual Rust engine in WebAssembly.**
 
-[![CI](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/ci.yml) [![Security](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/security.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/ruleflow-br/ruleflow-wasm-oss/blob/main/LICENSE) [![Engine](https://img.shields.io/badge/engine-v0.12.2-blue)](https://github.com/ruleflow-br/ruleflow-engine-oss/commit/2bac338c8d8780033573b071882e7441cfde9ebf)
+[![CI](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/ci.yml) [![Security](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/security.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/ruleflow-br/ruleflow-wasm-oss/blob/main/LICENSE) [![Engine](https://img.shields.io/badge/engine-v0.12.2-blue)](https://github.com/ruleflow-br/ruleflow-engine-oss/commit/2bac338c8d8780033573b071882e7441cfde9ebf) [![Playground Pages](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/pages.yml)
 
-**[Launch the interactive RuleFlow Playground](https://ruleflow-br.github.io/ruleflow-wasm-oss/)** — edit decisions and visual workflows, execute the actual Rust engine in WebAssembly, and inspect evaluation traces. [Open Workflow Studio](https://ruleflow-br.github.io/ruleflow-wasm-oss/workflow.html). No account, backend or AWS infrastructure required.
+**[Open Workflow Studio](https://ruleflow-br.github.io/ruleflow-wasm-oss/workflow.html) · [Open the Decision Playground](https://ruleflow-br.github.io/ruleflow-wasm-oss/) · [Portfolio walkthrough](https://github.com/ruleflow-br/.github/blob/main/PORTFOLIO.md)**
+
+Build workflows visually, execute them in Rust, pause at scoped breakpoints, inspect variables before and after each step, and export trace events or ASL. Both decision and workflow models run in a dedicated local Web Worker. No account, backend service or AWS infrastructure is required.
 
 Thin WebAssembly bindings over the [RuleFlow Engine](https://github.com/ruleflow-br/ruleflow-engine-oss) façade, consumed from its public v0.12.2 Git commit (pinned in Cargo.lock). The browser playground evaluates models locally; no backend API, hosted service or cloud account is required. The wrapper package version is `0.1.0`; engine package version and model version are separate.
 
@@ -15,6 +17,16 @@ code that runs on the server. Selected shared behaviors are exercised by actual 
 
 Development was human-led with AI-assisted tooling.
 
+## Try the debugger in three minutes
+
+1. Choose **Order fulfillment** in [Workflow Studio](https://ruleflow-br.github.io/ruleflow-wasm-oss/workflow.html) and use the default Expedited order scenario.
+2. Click the breakpoint circle on the `route` gateway (or Add breakpoint in its inspector). Click **Debug workflow**.
+3. Execution pauses before `classify`. Click **Step into** to execute the decision and pause at the gateway breakpoint.
+4. Select the completed `classify` occurrence in the **Execution timeline**. In the **Variable inspector**, **Changes** shows the added decision state: `route: EXPRESS`, `shipping_fee: 12`, `handling_days: 1`; **Before** and **After** reveal the exact state snapshots.
+5. Click **Continue**; inspect the final trace (10 steps, 20 events for this scenario), download events and compile the model to ASL. Change an input or connection and run again to see the real execution change.
+
+For a decision-only demonstration, open [Decision Playground](https://ruleflow-br.github.io/ruleflow-wasm-oss/), change a decision-table rule or expression, run again and compare outputs, reason codes and embedded test outcomes.
+
 ## API (exported to JS)
 
 | Function | Purpose |
@@ -23,6 +35,8 @@ Development was human-led with AI-assisted tooling.
 | `simulate_decision(decisionJson, inputsJson)` | run a decision → `TraceResult` JSON (outputs + trace) |
 | `run_decision_tests(decisionJson)` | run embedded tests → `TestReport` JSON |
 | `simulate_workflow(workflowJson, decisionsJson, inputsJson, mocksJson)` | run a workflow → ordered step trace and final state JSON |
+| `simulate_workflow_observed(..., onEvent)` | synchronous observer receives real, scoped start and trace events; returns the same ordered final trace |
+| `simulate_workflow_debug(..., onCheckpoint)` | asynchronous Promise-returning debug API; callback receives a JSON checkpoint with exact scoped state and can pause execution by awaiting its own Promise |
 | `compile_workflow(workflowJson)` | compile to ASL JSON without deployment |
 | `check_expression(src)` | syntax check; throws on error |
 | `model_version()` | RuleFlow Model version string |
@@ -59,6 +73,28 @@ All presets are synthetic technical examples, not operational policies. In parti
 
 The debugger uses a Promise-backed asynchronous checkpoint in a dedicated Web Worker: no SharedArrayBuffer, cross-origin isolation, backend, or paid service is required. The pinned 0.12.2 engine introduces the async observer without changing the existing synchronous simulation, model or trace API.
 
+### Example project catalog
+
+Each JSON model is editable, exportable and has three built-in scenario presets. Use only synthetic data.
+
+| Example | Scenarios | Features |
+| --- | --- | --- |
+| [Order fulfillment](playground/order-workflow.json) | Expedited order; Standard order; Mock service failure | Decision routing, parallel fulfillment, wait, catch |
+| [Credit application review](playground/credit-review-workflow.json) | Manual assessment; Routine assessment; Identity check unavailable | Synthetic eligibility decision, human review, caught identity failure |
+| [Transaction risk triage](playground/fraud-triage-workflow.json) | High synthetic risk; Routine transaction; Large synthetic amount | Synthetic risk classification, ordered gateway routing, mock investigation and audit |
+| [Document approval](playground/document-approval-workflow.json) | Review required; Routine document; Mock archive failure | Parallel checks, human review, wait and exception handling |
+
+### Source layout
+
+| File | Role |
+| --- | --- |
+| [src/lib.rs](src/lib.rs) | Thin Rust-to-WASM wrappers; Promise-backed async checkpoint bridge |
+| [engine-worker.js](playground/engine-worker.js) | Runs the WASM engine in a worker; routes real interpreter events and debugger commands |
+| [workflow-canvas.js](playground/workflow-canvas.js) | Visual node movement, direct transition editing and scoped breakpoint controls |
+| [workflow.js](playground/workflow.js) | Canonical project editor, worker lifecycle, scenario controls and live execution state |
+| [debug-panel.js](playground/debug-panel.js) | Per-occurrence execution timeline, scope navigation and before/after variable changes |
+| [test_playground.py](scripts/test_playground.py) | Real Chromium end-to-end regression suite |
+
 ## Build and run
 
 Prerequisites: Git, stable Rust, the WebAssembly target and matching wasm-bindgen CLI, Python 3 for a static local server, and a current browser.
@@ -84,7 +120,7 @@ python3 -m playwright install --with-deps chromium
 python3 scripts/test_playground.py --site dist
 ```
 
-The test serves the generated static distribution under a GitHub Pages-like project path, exercises the actual WASM binary in Chromium, edits rule conditions and expressions, verifies trace changes, runs embedded cases, checks model validation and malformed JSON, imports and exports local data, and checks the responsive layout, plus both original brand variants, workflow creation, branching, nested parallel paths, caught mock failures, the final state, ASL compilation and project transfer. The [Pages workflow](.github/workflows/pages.yml) builds and tests before deployment to GitHub Pages on `main`. The site uses public GitHub Pages and standard public-repository runners, subject to GitHub's service limits; no AWS or paid runtime is provisioned.
+The test serves the generated static distribution under a GitHub Pages-like project path, exercises the actual WASM binary in Chromium, edits rule conditions and expressions, verifies trace changes, runs embedded cases, checks model validation and malformed JSON, imports and exports local data, and checks the responsive layout, plus both original brand variants, workflow creation, branching, nested parallel paths, caught mock failures, the final state, ASL compilation and project transfer. It also verifies direct pointer movement and connections, real interpreter suspension and resume, root/nested breakpoints, exact before/after snapshots, execution timeline, paused status labels, trace parity, local worker stop/restart, and all three scenarios for each new example. The [Pages workflow](.github/workflows/pages.yml) builds and tests before deployment to GitHub Pages on `main`. The site uses public GitHub Pages and standard public-repository runners, subject to GitHub's service limits; no AWS or paid runtime is provisioned.
 
 ## Test (parity, in wasm)
 
@@ -98,13 +134,11 @@ CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
 
 ## CI
 
-[![Playground Pages](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/workflows/pages.yml)
-
-The first public [playground build, Chromium regression and Pages deployment](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/runs/51958296260) passed. These tests execute the compiled WASM, edit actual model conditions and expressions, and verify changed outputs and reason codes.
+The validated debugger snapshot passed the [playground build, actual Chromium regression and GitHub Pages deployment](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/runs/51966055974). Browser tests execute the compiled WASM, prove actual pause/resume, compare debug and normal traces, check scoped state and run the new example scenarios. The suite verifies no external requests during test execution.
 
 CI runs formatting, lint, locked WASM builds and Node-based parity tests against the public engine, plus dependency/license and secret checks. No private-engine token is used.
 
-Release snapshot evidence: [build and parity](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/runs/51952977432) · [security](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/runs/51952977414). The Rust toolchain for this wrapper is tested on stable; the engine separately declares and tests Rust 1.88.
+Validated snapshot evidence: [build and parity](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/runs/51966055936) · [security](https://github.com/ruleflow-br/ruleflow-wasm-oss/actions/runs/51966055965) · [engine v0.12.2 CI](https://github.com/ruleflow-br/ruleflow-engine-oss/actions/runs/51965267714). The Rust toolchain for this wrapper is tested on stable; the engine separately declares and tests Rust 1.88.
 
 ## Related projects
 
