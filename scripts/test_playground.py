@@ -59,6 +59,67 @@ def workflow_checks(page, url):
     page.get_by_role("button", name="Parent workflow").click()
     print("PASS workflow: real branching, nested parallel/wait traces, final state and trace download")
 
+    # The event stream comes from the actual Rust interpreter, not a replay
+    # manufactured from its final trace.
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Download events", exact=True).click()
+    recorded = json.loads(pathlib.Path(download.value.path()).read_text())
+    events = recorded["events"]
+    assert recorded["incomplete"] is False
+    assert events[0]["event"] == "step_started" and events[0]["step_id"] == "classify"
+    assert [e["trace"] for e in events if e["event"] == "step_trace"] == trace["steps"]
+    assert any(e["event"] == "step_started" and e["scope"] == [{"parallel_step":"fulfill","branch_index":0}] for e in events)
+    assert all(a["elapsed_ms"] <= b["elapsed_ms"] for a, b in zip(events, events[1:]))
+    expect(page.locator("#live-counter")).to_have_text(f"{len(events)} events")
+    expect(page.locator("#live-current")).to_contain_text("actual interpreter events")
+    page.get_by_role("button", name="Replay events", exact=True).click()
+    expect(page.locator("#live-mode")).to_contain_text("Replay of recorded interpreter events")
+    expect(page.locator("#live-current")).to_contain_text("Started classify")
+    page.get_by_role("button", name="Stop", exact=True).click()
+    expect(page.locator("#live-current")).to_contain_text("Completed")
+    print("PASS workflow: ordered interpreter event stream, scoped parallel events, and recorded replay")
+
+    # Move a real SVG node with the pointer and verify its exported layout.
+    node = page.locator('[data-step="classify"]')
+    node.scroll_into_view_if_needed()
+    previous = node.get_attribute("transform")
+    rect = node.locator(".node-rect").bounding_box()
+    x, y = rect["x"] + rect["width"]/2, rect["y"] + rect["height"]/2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x+45, y+20, steps=7)
+    page.mouse.up()
+    moved = node.get_attribute("transform")
+    assert moved != previous, (previous, moved)
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Export project", exact=True).click()
+    layout_project = json.loads(pathlib.Path(download.value.path()).read_text())
+    layout = layout_project["playground_layout"]["scopes"][0]["positions"]
+    assert any(p["id"] == "classify" for p in layout)
+
+    # Create a different branch connection directly on the canvas, run it,
+    # then drag the outgoing port to restore the original transition.
+    port = page.locator('[data-step="route"] [data-port="branch:0"] circle')
+    port.click()
+    page.locator('[data-step="manual_review"] .node-rect').click()
+    expect(page.get_by_role("combobox", name="Branch 1 target", exact=True)).to_have_value("manual_review")
+    page.get_by_role("button", name="Run workflow", exact=True).click()
+    completed(page)
+    expect(page.locator('[data-step="manual_review"]')).to_have_class(re.compile("executed"))
+    assert "executed" not in page.locator('[data-step="express_dispatch"]').get_attribute("class")
+    page.get_by_role("button", name="Fit", exact=True).click()
+    target = page.locator('[data-step="express_dispatch"] .node-rect')
+    target.scroll_into_view_if_needed()
+    port.scroll_into_view_if_needed()
+    a, b = port.bounding_box(), target.bounding_box()
+    page.mouse.move(a["x"]+a["width"]/2, a["y"]+a["height"]/2)
+    page.mouse.down()
+    page.mouse.move(b["x"]+b["width"]/2, b["y"]+b["height"]/2, steps=8)
+    page.mouse.up()
+    expect(page.get_by_role("combobox", name="Branch 1 target", exact=True)).to_have_value("express_dispatch")
+    expect(node).to_have_attribute("transform", moved)
+    print("PASS workflow: real pointer movement, click/drag connections, canonical model and saved layout")
+
     page.locator("#scenario").select_option("standard")
     page.get_by_role("button", name="Run workflow", exact=True).click()
     completed(page)
@@ -110,6 +171,7 @@ def workflow_checks(page, url):
     with page.expect_download() as download:
         page.get_by_role("button", name="Export project", exact=True).click()
     exported = json.loads(pathlib.Path(download.value.path()).read_text())
+    assert exported["playground_layout"]["scopes"][0]["positions"] == layout
     assert exported["workflows"][-1]["start"] == "delay"
     assert any(s["id"] == "delay" and s["next"] == "end" for s in exported["workflows"][-1]["steps"])
     print("PASS workflow: visual creation, rename, connection, entry point, execution and project export")
@@ -135,6 +197,7 @@ def workflow_checks(page, url):
     expect(page.locator('[data-step="delay"]')).to_be_visible()
     page.locator("#file-input").set_input_files({"name":"workflow.json","mimeType":"application/json","buffer":json.dumps(exported).encode()})
     expect(page.locator("#workflow-select")).to_contain_text("New workflow")
+    expect(page.locator('[data-step="classify"]')).to_have_attribute("transform", moved)
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "Workflow mobile page overflow"
     expect(page.get_by_role("button", name="Run workflow", exact=True)).to_be_visible()

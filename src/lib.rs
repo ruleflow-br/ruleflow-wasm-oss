@@ -59,3 +59,42 @@ pub fn simulate_workflow(
 pub fn compile_workflow(workflow_json: &str) -> Result<String, String> {
     ruleflow_engine::compile_workflow_json(workflow_json)
 }
+
+/// Deliver interpreter events to JavaScript as they are emitted, retaining the
+/// same final trace contract as simulate_workflow.
+#[wasm_bindgen]
+pub fn simulate_workflow_observed(
+    workflow_json: &str,
+    decisions_json: &str,
+    inputs_json: &str,
+    mocks_json: &str,
+    on_event: &js_sys::Function,
+) -> Result<String, String> {
+    let mut callback_error = None;
+    let result = ruleflow_engine::simulate_workflow_json_observed(
+        workflow_json,
+        decisions_json,
+        inputs_json,
+        mocks_json,
+        &mut |event| {
+            if callback_error.is_some() {
+                return;
+            }
+            match serde_json::to_string(event) {
+                Ok(json) => {
+                    if on_event
+                        .call1(&JsValue::UNDEFINED, &JsValue::from_str(&json))
+                        .is_err()
+                    {
+                        callback_error = Some("workflow observer callback failed".to_string());
+                    }
+                }
+                Err(error) => callback_error = Some(error.to_string()),
+            }
+        },
+    );
+    match callback_error {
+        Some(error) => Err(error),
+        None => result,
+    }
+}

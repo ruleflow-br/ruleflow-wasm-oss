@@ -30,7 +30,9 @@ self.addEventListener("message", ({ data }) => {
       const start = performance.now();
       phase = action === "workflow" ? "workflow evaluation" : "ASL compilation";
       const result = action === "workflow"
-        ? parse(engine.simulate_workflow(stringify(workflow), stringify(project.decisions || []), stringify(inputs), stringify(mocks || {})))
+        ? parse(engine.simulate_workflow_observed(stringify(workflow), stringify(project.decisions || []), stringify(inputs), stringify(mocks || {}), event => {
+          self.postMessage({ type: "workflow-event", id, event: parse(event), elapsed: performance.now() - start });
+        }))
         : parse(engine.compile_workflow(stringify(workflow)));
       self.postMessage({ type: "result", id, validation, result, elapsed: performance.now() - start });
       return;

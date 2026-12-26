@@ -10,9 +10,10 @@ description = "WebAssembly bindings over the RuleFlow engine façade"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# Public engine release; Cargo.lock pins the resolved commit.
-ruleflow-engine = { git = "https://github.com/ruleflow-br/ruleflow-engine-oss.git", tag = "v0.12.0", version = "0.12.0", package = "ruleflow-engine" }
+# Public engine snapshot; pinned for reproducible builds.
+ruleflow-engine = { git = "https://github.com/ruleflow-br/ruleflow-engine-oss.git", rev = "1e7898b92e3925d389418e0f88f57d2349c9491a", version = "0.12.1", package = "ruleflow-engine" }
 wasm-bindgen = "=0.2.125"
+js-sys = "=0.3.102"
 serde_json = "1.0.157"
 
 [dev-dependencies]

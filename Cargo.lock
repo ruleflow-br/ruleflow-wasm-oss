@@ -367,8 +367,8 @@ dependencies = [
 
 [[package]]
 name = "ruleflow-decision"
-version = "0.12.0"
-source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?tag=v0.12.0#32c895a5262683e879afc965c57cf3bc5097f544"
+version = "0.12.1"
+source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?rev=1e7898b92e3925d389418e0f88f57d2349c9491a#1e7898b92e3925d389418e0f88f57d2349c9491a"
 dependencies = [
  "ruleflow-expr",
  "ruleflow-model",
@@ -379,8 +379,8 @@ dependencies = [
 
 [[package]]
 name = "ruleflow-diff"
-version = "0.12.0"
-source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?tag=v0.12.0#32c895a5262683e879afc965c57cf3bc5097f544"
+version = "0.12.1"
+source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?rev=1e7898b92e3925d389418e0f88f57d2349c9491a#1e7898b92e3925d389418e0f88f57d2349c9491a"
 dependencies = [
  "ruleflow-model",
  "serde",
@@ -389,8 +389,8 @@ dependencies = [
 
 [[package]]
 name = "ruleflow-engine"
-version = "0.12.0"
-source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?tag=v0.12.0#32c895a5262683e879afc965c57cf3bc5097f544"
+version = "0.12.1"
+source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?rev=1e7898b92e3925d389418e0f88f57d2349c9491a#1e7898b92e3925d389418e0f88f57d2349c9491a"
 dependencies = [
  "ruleflow-decision",
  "ruleflow-diff",
@@ -405,8 +405,8 @@ dependencies = [
 
 [[package]]
 name = "ruleflow-expr"
-version = "0.12.0"
-source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?tag=v0.12.0#32c895a5262683e879afc965c57cf3bc5097f544"
+version = "0.12.1"
+source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?rev=1e7898b92e3925d389418e0f88f57d2349c9491a#1e7898b92e3925d389418e0f88f57d2349c9491a"
 dependencies = [
  "ruleflow-value",
  "rust_decimal",
@@ -415,8 +415,8 @@ dependencies = [
 
 [[package]]
 name = "ruleflow-model"
-version = "0.12.0"
-source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?tag=v0.12.0#32c895a5262683e879afc965c57cf3bc5097f544"
+version = "0.12.1"
+source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?rev=1e7898b92e3925d389418e0f88f57d2349c9491a#1e7898b92e3925d389418e0f88f57d2349c9491a"
 dependencies = [
  "ruleflow-value",
  "serde",
@@ -425,8 +425,8 @@ dependencies = [
 
 [[package]]
 name = "ruleflow-validate"
-version = "0.12.0"
-source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?tag=v0.12.0#32c895a5262683e879afc965c57cf3bc5097f544"
+version = "0.12.1"
+source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?rev=1e7898b92e3925d389418e0f88f57d2349c9491a#1e7898b92e3925d389418e0f88f57d2349c9491a"
 dependencies = [
  "ruleflow-expr",
  "ruleflow-model",
@@ -436,8 +436,8 @@ dependencies = [
 
 [[package]]
 name = "ruleflow-value"
-version = "0.12.0"
-source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?tag=v0.12.0#32c895a5262683e879afc965c57cf3bc5097f544"
+version = "0.12.1"
+source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?rev=1e7898b92e3925d389418e0f88f57d2349c9491a#1e7898b92e3925d389418e0f88f57d2349c9491a"
 dependencies = [
  "rust_decimal",
  "serde",
@@ -450,6 +450,7 @@ dependencies = [
 name = "ruleflow-wasm"
 version = "0.1.0"
 dependencies = [
+ "js-sys",
  "ruleflow-engine",
  "serde_json",
  "wasm-bindgen",
@@ -458,8 +459,8 @@ dependencies = [
 
 [[package]]
 name = "ruleflow-workflow"
-version = "0.12.0"
-source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?tag=v0.12.0#32c895a5262683e879afc965c57cf3bc5097f544"
+version = "0.12.1"
+source = "git+https://github.com/ruleflow-br/ruleflow-engine-oss.git?rev=1e7898b92e3925d389418e0f88f57d2349c9491a#1e7898b92e3925d389418e0f88f57d2349c9491a"
 dependencies = [
  "ruleflow-decision",
  "ruleflow-model",

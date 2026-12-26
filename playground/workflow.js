@@ -1,4 +1,5 @@
 import { openProject, takeProject } from "./project-transfer.js";
+import { createCanvas, setConnection, connections } from "./workflow-canvas.js";
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls = "", text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = String(text); return n; };
@@ -15,7 +16,7 @@ const scenarios = {
   standard: { description:"Non-expedited input follows the default branch, simulating a human review.", input:{order_total:125,weight_kg:2,expedited:false}, mocks:{manual_review:{output:{approved:true}},reserve:{output:{reserved:true}},notify:{output:{sent:true}}}},
   failure: { description:"The express service fails with DispatchUnavailable. The configured catch routes to human review.", input:{order_total:85,weight_kg:1.2,expedited:true}, mocks:{express_dispatch:{fail:"DispatchUnavailable"},manual_review:{output:{approved:true}},reserve:{output:{reserved:true}},notify:{output:{sent:true}}}}
 };
-const state = {project:null, workflowIndex:0, path:[], selected:null, rawDirty:false, dirty:false, revision:0, errors:new Set(), ready:false, worker:null, request:0, pending:null, initTimer:null, trace:null, asl:null, template:null, disabled:false};
+const state = {project:null, workflowIndex:0, path:[], selected:null, rawDirty:false, dirty:false, revision:0, errors:new Set(), ready:false, worker:null, request:0, pending:null, initTimer:null, trace:null, asl:null, template:null, disabled:false, liveEvents:[], liveCursor:0, liveStatus:new Map(), liveEdges:new Map(), livePhase:"idle", liveFrame:0, replayTimer:null};
 function notify(text="",error=false) { $("notice").textContent=text; $("notice").hidden=!text; $("notice").dataset.kind=error?"error":"info"; }
 function status(label,kind="",detail="") { $("result-state").textContent=label; $("result-state").dataset.state=kind; $("result-message").dataset.kind=kind==="error"?"error":""; $("result-message").textContent=detail; }
 function json(raw,label) { if(new TextEncoder().encode(raw).length>MAX_BYTES) throw Error(label+" exceeds 512 KiB."); try{return JSON.parse(raw)}catch(e){throw Error(label+": "+msg(e));} }
@@ -64,9 +65,9 @@ function bindTabs(group,handler) { const buttons=[...group.querySelectorAll('[ro
 function resultTab(name){const b=$("tab-"+name);tab(b.parentElement,b);}
 function replaceContent(id,node){const box=$(id);box.classList.remove("empty-state");box.replaceChildren(node);}
 function empty(id,text){const box=$(id);box.className="empty-state";box.textContent=text;}
-function controls(){const blocked=!state.ready||!!state.pending||!state.project; $("run-workflow").disabled=blocked||!current();$("compile-workflow").disabled=blocked||!current();$("validate-model").disabled=blocked;$("add-step").disabled=!scope();}
+function controls(){const blocked=!state.ready||!!state.pending||!state.project; $("run-workflow").disabled=blocked||!current();$("compile-workflow").disabled=blocked||!current();$("validate-model").disabled=blocked;$("add-step").disabled=!scope();$("stop-execution").disabled=!(state.pending?.action==="workflow"||state.replayTimer!==null);$("download-events").disabled=!state.liveEvents.length;$("replay-events").disabled=!!state.pending||state.replayTimer!==null||!state.liveEvents.length;}
 function clearResults(){
-  state.trace=null;state.asl=null;
+  state.trace=null;state.asl=null;resetLive();
   $("trace-count").textContent="";$("error-count").textContent="";
   empty("trace-content","Run a workflow to inspect its ordered step trace.");
   empty("state-content","Run a workflow to inspect its final state.");
@@ -75,6 +76,7 @@ function clearResults(){
   $("download-trace").hidden=true;$("download-asl").hidden=true;
 }
 function changed(model=true) {
+  if(state.pending?.action==="workflow")abortRun("Model changed",false);
   state.revision++; if(model)state.dirty=true;
   clearResults();status("Outdated","stale","Model or simulation inputs changed. Run again to refresh.");renderGraph();controls();
 }
@@ -89,6 +91,8 @@ function syncRaw(){
 }
 function guarded(fn) { return (...args)=>{try{syncRaw();fn(...args);notify();}catch(e){notify(msg(e),true);}}; }
 function setProject(model, imported=false) {
+  canvas.cancel();
+  if(state.pending?.action==="workflow")abortRun("Project replaced",false);
   state.project=structuredClone(checkProject(model));state.workflowIndex=0;state.path=[];state.selected=null;
   state.errors.clear();state.rawDirty=false;state.dirty=false;state.revision++;clearResults();
   syncText();refresh();
@@ -117,72 +121,134 @@ function refresh(){
 function targetOptions(sc,required=false) { return [...(required?[]:[["","End workflow"]]),...arr(sc.steps).filter(s=>obj(s)&&typeof s.id==="string").map(s=>[s.id,s.id])]; }
 function newId(items,base) { const ids=new Set(arr(items).map(i=>i?.id)); let id=base,i=2;while(ids.has(id))id=base+"_"+i++;return id; }
 function setStart(sc,id){sc.start=id;changed();refresh();}
-function edgesFor(step) {
-  if(!obj(step)||typeof step.id!=="string")return [];
-  const e=[];
-  if(step.type==="gateway"){
-    arr(step.branches).forEach((b,i)=>{if(typeof b?.next==="string")e.push({from:step.id,to:b.next,label:"Branch "+(i+1),kind:"branch"});});
-    if(typeof step.default==="string")e.push({from:step.id,to:step.default,label:"Default",kind:"default"});
-  }else if(step.type!=="end"&&typeof step.next==="string")e.push({from:step.id,to:step.next,label:"Next",kind:"next"});
-  arr(step.catch).forEach((c,i)=>{if(typeof c?.next==="string")e.push({from:step.id,to:c.next,label:"Catch "+(i+1),kind:"catch"});});
-  if(typeof step.on_deadline==="string")e.push({from:step.id,to:step.on_deadline,label:"Deadline",kind:"catch"});
-  return e;
+// Persist only visual metadata, as an optional namespaced project extension.
+// The Rust model ignores this field. Positions travel with JSON exports and
+// same-tab transfers, not to a server or persistent browser storage.
+const pathKey=path=>JSON.stringify(path.map(p=>[p.id,p.branch]));
+function layoutEntries(create=false){
+  if(!state.project)return [];
+  const value=state.project.playground_layout;
+  if(obj(value)&&value.version===1&&Array.isArray(value.scopes))return value.scopes;
+  if(!create)return [];
+  state.project.playground_layout={version:1,scopes:[]};return state.project.playground_layout.scopes;
 }
-function visibleTraces(){
-  const prefix=state.path.map(p=>"PARALLEL["+p.branch+"]:").join("");
-  const candidates = new Map();
-  if (state.path.length) {
-    // The engine's branch trace prefix contains indices, not parallel parent IDs.
-    // Match only IDs unambiguous at that prefix across the whole workflow.
-    let scopes = [current()];
-    for (const p of state.path) {
-      scopes = scopes.flatMap(sc => arr(sc?.steps).filter(s => s?.type === "parallel")
-        .map(s => arr(s.branches)[p.branch]).filter(obj));
-    }
-    for (const sc of scopes) for (const step of arr(sc.steps)) {
-      if (obj(step)) candidates.set(step.id, (candidates.get(step.id) || 0) + 1);
+function layoutEntry(create=false){
+  const entries=layoutEntries(create),wf=current(),key=pathKey(state.path);
+  let entry=entries.find(e=>obj(e)&&e.workflow_id===wf?.id&&e.scope===key);
+  if(!entry&&create&&wf){entry={workflow_id:wf.id,scope:key,positions:[]};entries.push(entry);}
+  return entry;
+}
+function layoutMap(){
+  const entry=layoutEntry();
+  return new Map(arr(entry?.positions).filter(p=>obj(p)&&typeof p.id==="string"&&Number.isFinite(p.x)&&Number.isFinite(p.y)).map(p=>[p.id,{x:p.x,y:p.y}]));
+}
+function savePosition(id,position){
+  const entry=layoutEntry(true);if(!entry)return;
+  entry.positions=arr(entry.positions).filter(p=>p?.id!==id);
+  entry.positions.push({id,x:position.x,y:position.y});
+  state.dirty=true; // layout edits do not invalidate a just-completed execution
+}
+function renameLayout(sc,old,id){
+  const key=pathKey(state.path),prefix=state.path,entries=layoutEntries();
+  for(const e of entries){
+    if(!obj(e)||e.workflow_id!==current()?.id)continue;
+    if(e.scope===key){for(const p of arr(e.positions))if(p?.id===old)p.id=id;}
+    try{const path=JSON.parse(e.scope);if(Array.isArray(path)&&path.length>prefix.length&&JSON.stringify(path.slice(0,prefix.length))===key&&path[prefix.length]?.[0]===old){path[prefix.length][0]=id;e.scope=JSON.stringify(path);}}catch{/* ignore invalid visual metadata */}
+  }
+}
+function renameWorkflowLayout(old,id){for(const e of layoutEntries())if(obj(e)&&e.workflow_id===old)e.workflow_id=id;}
+function dropLayoutTree(id,branchIndex=null){
+  const key=pathKey(state.path),entries=layoutEntries(),wf=current();
+  for(let i=entries.length-1;i>=0;i--){const e=entries[i];if(!obj(e)||e.workflow_id!==wf?.id)continue;
+    if(branchIndex===null&&e.scope===key)e.positions=arr(e.positions).filter(p=>p?.id!==id);
+    try{const path=JSON.parse(e.scope);if(!Array.isArray(path)||path.length<=state.path.length||JSON.stringify(path.slice(0,state.path.length))!==key||path[state.path.length]?.[0]!==id)continue;
+      const branch=path[state.path.length][1];if(branchIndex===null||branch===branchIndex)entries.splice(i,1);
+      else if(branch>branchIndex){path[state.path.length][1]=branch-1;e.scope=JSON.stringify(path);}
+    }catch{/* invalid extension is ignored */}
+  }
+}
+function eventPath(event){return arr(event.scope).map(s=>({id:s.parallel_step,branch:s.branch_index}));}
+function getScopeByPath(path){let sc=current();for(const p of path){sc=arr(arr(sc?.steps).find(s=>s?.id===p.id)?.branches)[p.branch];}return sc;}
+function getLiveMap(map,key){if(!map.has(key))map.set(key,new Map());return map.get(key);}
+function resetLive(){
+  if(state.replayTimer!==null)clearInterval(state.replayTimer);
+  if(state.liveFrame)cancelAnimationFrame(state.liveFrame);
+  state.replayTimer=null;state.liveFrame=0;state.liveEvents=[];state.liveCursor=0;state.liveStatus=new Map();state.liveEdges=new Map();state.livePhase="idle";
+  renderMonitor();
+}
+function applyLive(record){
+  const event=record.event,key=pathKey(eventPath(event)),nodes=getLiveMap(state.liveStatus,key),edges=getLiveMap(state.liveEdges,key);
+  if(event.event==="step_started")nodes.set(event.step_id,"running");
+  else if(event.event==="step_trace"){
+    const t=event.trace,reason=String(t.reason).replace(/^(PARALLEL\[\d+\]:)+/,"");
+    const kind=reason.startsWith("FAILED:")?"failed":reason.startsWith("CAUGHT:")?"caught":"executed";
+    nodes.set(t.step_id,kind);
+    const step=arr(getScopeByPath(eventPath(event))?.steps).find(n=>n?.id===t.step_id);
+    if(step&&kind!=="failed"){
+      const match=reason.match(/^GATEWAY:branch\[(\d+)\]$/);
+      let chosen=match?"branch:"+match[1]:reason==="GATEWAY:default"?"default":kind==="caught"?connections(step).find(c=>c.kind==="catch"&&c.target===t.bindings?.next)?.key:"next";
+      if(chosen&&connections(step).some(c=>c.key===chosen&&c.target))edges.set(t.step_id+"\u0000"+chosen,true);
     }
   }
-  return arr(state.trace?.steps).filter(t=>String(t.reason||"").startsWith(prefix)
-    && !String(t.reason||"").slice(prefix.length).startsWith("PARALLEL[")
-    && (!state.path.length || candidates.get(t.step_id) === 1));
 }
-function short(v,n){v=String(v);return v.length>n?v.slice(0,n-1)+"…":v;}
+function renderMonitor(){
+  const count=state.liveCursor,record=state.liveEvents[count-1],evt=record?.event,phase=state.livePhase;
+  $("live-counter").textContent=count+" events";
+  $("live-mode").textContent=phase==="replay"?"Replay of recorded interpreter events · no new execution":"Live events are emitted by the Rust interpreter as steps execute.";
+  const current=$("live-current");current.dataset.state=phase==="replay"?"running":phase;
+  const scopeLabel=evt?.scope?.length?evt.scope.map(p=>p.parallel_step+" / branch "+(p.branch_index+1)).join(" / ")+" · ":"";
+  const eventLabel=evt?scopeLabel+(evt.event==="step_started"?"Started "+evt.step_id:"Trace "+evt.trace.step_id+" · "+evt.trace.reason):"";
+  current.textContent=phase==="complete"?"Completed · "+count+" actual interpreter events":phase==="error"?"Execution interrupted · "+count+" events captured":phase==="running"||phase==="replay"?(eventLabel||"Waiting for interpreter events…"):eventLabel||"Ready to execute";
+  const box=$("live-events");box.replaceChildren();
+  for(const r of state.liveEvents.slice(Math.max(0,count-6),count)){
+    const e=r.event,t=e.trace,card=el("div","live-event");
+    card.dataset.phase=e.event==="step_started"?"start":String(t?.reason).includes("FAILED:")?"error":"trace";
+    const prefix=e.scope?.length?e.scope.map(p=>p.parallel_step+"["+p.branch_index+"]").join("/")+" · ":"";
+    card.append(el("strong","",prefix+(t?.step_id||e.step_id)),el("span","",t?.reason||"STEP_STARTED"),el("div","event-time",Number(r.elapsed).toFixed(2)+" ms"));
+    box.append(card);
+  }
+  controls();
+}
+function repaintLive(){
+  if(state.liveFrame)return;
+  state.liveFrame=requestAnimationFrame(()=>{state.liveFrame=0;renderMonitor();renderGraph();});
+}
+function markUnfinished(){
+  for(const nodes of state.liveStatus.values())for(const [id,v] of nodes)if(v==="running")nodes.set(id,"failed");
+}
+function observedTraces(){return state.liveEvents.filter(r=>r.event.event==="step_trace");}
+function partialResult(error){
+  const records=observedTraces();
+  if(records.length||state.liveEvents.length){state.trace={steps:records.map(r=>r.event.trace),state:null,incomplete:true,error,events:state.liveEvents.map(r=>r.event)};renderTrace(state.trace,state.liveEvents.at(-1)?.elapsed||0);}
+}
+function stopReplay(restore=true){
+  if(state.replayTimer!==null)clearInterval(state.replayTimer);state.replayTimer=null;
+  if(restore){state.liveStatus=new Map();state.liveEdges=new Map();state.liveCursor=state.liveEvents.length;state.liveEvents.forEach(applyLive);state.livePhase=state.trace?.incomplete?"error":"complete";if(state.trace?.incomplete)markUnfinished();renderMonitor();renderGraph();}
+}
+function replay(){
+  if(state.pending||!state.liveEvents.length||state.replayTimer!==null)return;
+  state.liveCursor=0;state.liveStatus=new Map();state.liveEdges=new Map();state.livePhase="replay";renderMonitor();renderGraph();
+  state.replayTimer=setInterval(()=>{if(state.liveCursor>=state.liveEvents.length){stopReplay();return;}applyLive(state.liveEvents[state.liveCursor++]);renderMonitor();renderGraph();},230);
+  controls();
+}
+function abortRun(reason,show=true){
+  const p=state.pending;if(!p)return;
+  clearTimeout(p.timer);state.pending=null;state.worker?.terminate();
+  if(show){markUnfinished();state.livePhase="error";partialResult(reason);status("Stopped","error",reason+" · partial trace retained when available.");renderMonitor();renderGraph();}
+  initWorker();
+}
 function renderGraph(){
-  const sc=scope(),g=$("workflow-graph");
-  g.replaceChildren();const steps=arr(sc?.steps).filter(s=>obj(s)&&typeof s.id==="string");
-  $("graph-empty").hidden=steps.length>0;g.toggleAttribute("hidden",!steps.length);
-  if(!steps.length)return;
-  const visible=steps.slice(0,100),byId=new Map(visible.map(s=>[s.id,s]));
-  const edges=visible.flatMap(edgesFor).filter(e=>byId.has(e.from)&&byId.has(e.to));
-  const groups=new Map(),depth=new Map(),queue=[];
-  if(byId.has(sc.start)){depth.set(sc.start,0);queue.push(sc.start);}
-  while(queue.length){const id=queue.shift();for(const e of edges.filter(e=>e.from===id&&e.kind!=="catch")){if(!depth.has(e.to)){depth.set(e.to,depth.get(id)+1);queue.push(e.to);}}}
-  let fallback=Math.max(0,...depth.values())+1;
-  for(const s of visible){if(!depth.has(s.id))depth.set(s.id,fallback++);const d=depth.get(s.id);if(!groups.has(d))groups.set(d,[]);groups.get(d).push(s);}
-  const nodeW=190,nodeH=69,gapX=42,gapY=56,margin=30;
-  const width=Math.max(620,Math.max(...[...groups.values()].map(a=>a.length))*(nodeW+gapX)+margin*2);
-  const height=(Math.max(...groups.keys())+1)*(nodeH+gapY)+margin*2-gapY;
-  g.setAttribute("viewBox",`0 0 ${width} ${height}`);g.setAttribute("width",width);g.setAttribute("height",height);
-  const defs=svg("defs"),marker=svg("marker",{id:"arrow",markerWidth:8,markerHeight:8,refX:7,refY:3.5,orient:"auto",markerUnits:"strokeWidth"});marker.append(svg("path",{d:"M0 0 L7 3.5 L0 7 z",class:"arrow"}));defs.append(marker);g.append(defs);
-  const pos=new Map();
-  for(const [d,items] of groups){items.forEach((s,i)=>pos.set(s.id,{x:(width-(items.length*nodeW+(items.length-1)*gapX))/2+i*(nodeW+gapX),y:margin+d*(nodeH+gapY)}));}
-  for(const e of edges){
-    const a=pos.get(e.from),b=pos.get(e.to);let path,lx,ly;
-    if(b.y>a.y){const x1=a.x+nodeW/2,y1=a.y+nodeH,x2=b.x+nodeW/2,y2=b.y,mid=(y1+y2)/2;path=`M ${x1} ${y1} V ${mid} H ${x2} V ${y2-3}`;lx=(x1+x2)/2;ly=mid-6;}
-    else {const right=Math.min(width-12,Math.max(a.x,b.x)+nodeW+22),y1=a.y+nodeH/2,y2=e.from===e.to?b.y+9:b.y+nodeH/2;path=`M ${a.x+nodeW} ${y1} H ${right} V ${y2} H ${b.x+nodeW+3}`;lx=right;ly=(y1+y2)/2-6;}
-    g.append(svg("path",{d:path,class:"edge "+(e.kind==="catch"?"catch":"")}),svg("text",{x:lx,y:ly,class:"edge-label"},e.label));
-  }
-  const traces=visibleTraces(),executed=new Set(traces.map(t=>t.step_id));
-  for(const s of visible){
-    const p=pos.get(s.id),isStart=s.id===sc.start,isRun=executed.has(s.id);
-    const n=svg("g",{transform:`translate(${p.x},${p.y})`,class:"flow-node"+(state.selected===s.id?" selected":"")+(isRun?" executed":"")+(isStart?" start":""),"data-type":s.type,"data-step":s.id,role:"button",tabindex:0,"aria-label":"Step "+s.id+" ("+title(s.type)+")"+(isStart?", start":"")+(isRun?", executed":""),"aria-pressed":String(state.selected===s.id)});
-    n.append(svg("title",{},s.id+" · "+title(s.type)),svg("rect",{width:nodeW,height:nodeH,rx:9,class:"node-rect"}),svg("rect",{x:11,y:12,width:34,height:34,rx:8,class:"node-icon-bg"}),svg("text",{x:28,y:29,class:"node-icon"},icon(s.type)),svg("text",{x:54,y:23,class:"node-id"},short(s.id,18)),svg("text",{x:54,y:40,class:"node-type"},title(s.type)+(s.type==="parallel"?" · "+arr(s.branches).length:"")),svg("text",{x:54,y:57,class:isRun?"node-status":"node-start"},isRun?"EXECUTED":isStart?"START":""));
-    function choose(){if(state.errors.size){notify("Fix the highlighted inspector fields before selecting another step.",true);return;}state.selected=s.id;renderGraph();renderInspector();}
-    n.addEventListener("click",choose);n.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();choose();[...g.querySelectorAll("[data-step]")].find(k=>k.dataset.step===s.id)?.focus();}});
-    g.append(n);
-  }
+  const sc=scope(),key=pathKey(state.path);
+  canvas.render({key:JSON.stringify([current()?.id,key]),steps:arr(sc?.steps),start:sc?.start,selected:state.selected,layout:layoutMap(),status:state.liveStatus.get(key)||new Map(),liveEdges:state.liveEdges.get(key)||new Map()});
 }
+const canvas=createCanvas({
+  canEdit:()=>{if(state.errors.size){notify("Fix highlighted inspector fields before editing the graph.",true);return false;}return !!scope();},
+  save:savePosition,
+  reset:()=>{const e=layoutEntry();if(e){e.positions=[];state.dirty=true;}},
+  refresh:renderGraph,
+  select:id=>{if(state.errors.size)return;state.selected=id;renderGraph();renderInspector();},
+  connect:guarded((from,key,to)=>{const sc=scope(),step=arr(sc?.steps).find(s=>s?.id===from);if(!step||(to&&!arr(sc.steps).some(s=>s?.id===to)))throw Error("Connection endpoints must be in this scope.");setConnection(step,key,to);state.selected=from;changed();refresh();})
+});
 function renameStep(sc,step,id) {
   id=id.trim();if(!id||arr(sc.steps).some(s=>s!==step&&s?.id===id))throw Error("Step ID must be non-empty and unique in this scope.");
   const old=step.id;if(old===id)return;
@@ -192,7 +258,7 @@ function renameStep(sc,step,id) {
     if(s.type==="gateway")for(const b of arr(s.branches).filter(obj))if(b.next===old)b.next=id;
     for(const c of arr(s.catch).filter(obj))if(c.next===old)c.next=id;
   }
-  step.id=id;state.selected=id;
+  renameLayout(sc,old,id);step.id=id;state.selected=id;
   // Rename a matching mock if it is unambiguous in the current mock object.
   try{const mocks=parseObject($("mocks-json").value,"Task mocks");if(Object.hasOwn(mocks,old)&&!Object.hasOwn(mocks,id)){mocks[id]=mocks[old];delete mocks[old];$("mocks-json").value=pretty(mocks);}}catch{}
   refresh();
@@ -203,7 +269,7 @@ function renderInspector(){
   wbox.replaceChildren();box.replaceChildren();$("selected-type").textContent=s?title(s.type):"";
   if(!wf||!sc){box.append(el("p","muted small","Create or import a workflow to begin."));return;}
   wbox.append(fieldText("Workflow name",wf.name,v=>{wf.name=v;$("workflow-summary").textContent=v+" · "+arr(wf.steps).length+" top-level steps";$("workflow-select").selectedOptions[0].textContent=v||wf.id;}),
-    fieldText("Workflow ID",wf.id,v=>{if(!v.trim()||arr(state.project.workflows).some(w=>w!==wf&&w?.id===v.trim()))throw Error("Workflow ID must be unique and non-empty.");wf.id=v.trim();}),
+    fieldText("Workflow ID",wf.id,v=>{if(!v.trim()||arr(state.project.workflows).some(w=>w!==wf&&w?.id===v.trim()))throw Error("Workflow ID must be unique and non-empty.");renameWorkflowLayout(wf.id,v.trim());wf.id=v.trim();}),
     field("Start step",selectValue(targetOptions(sc,true),sc.start,"Start step",v=>setStart(sc,v))));
   if(!s){box.append(el("p","muted small","Select a step in the graph, or add a new one."));return;}
   box.append(fieldText("Step ID",s.id,v=>renameStep(sc,s,v)));
@@ -232,7 +298,7 @@ function renderInspector(){
   }
   if(s.type==="parallel"){
     box.append(el("p","small muted","Each branch is a separate visual scope. The interpreter merges all branch final states under tasks."+s.id+"."));
-    arr(s.branches).forEach((branch,i)=>{const card=el("div","step-group");const h=el("div","step-group-head","Branch "+(i+1));h.append(el("span","muted",arr(branch?.steps).length+" steps"));card.append(h,btn("Edit branch "+(i+1),guarded(()=>{state.path.push({id:s.id,branch:i});state.selected=null;refresh();})),btn("Remove branch "+(i+1),guarded(()=>{if(!confirm("Remove this parallel branch and its steps?"))return;s.branches.splice(i,1);changed();refresh();}),"subtle compact danger-button"));box.append(card);});
+    arr(s.branches).forEach((branch,i)=>{const card=el("div","step-group");const h=el("div","step-group-head","Branch "+(i+1));h.append(el("span","muted",arr(branch?.steps).length+" steps"));card.append(h,btn("Edit branch "+(i+1),guarded(()=>{state.path.push({id:s.id,branch:i});state.selected=null;refresh();})),btn("Remove branch "+(i+1),guarded(()=>{if(!confirm("Remove this parallel branch and its steps?"))return;dropLayoutTree(s.id,i);s.branches.splice(i,1);changed();refresh();}),"subtle compact danger-button"));box.append(card);});
     box.append(btn("+ Add parallel branch",guarded(()=>{if(!Array.isArray(s.branches))s.branches=[];s.branches.push({start:"end",steps:[{type:"end",id:"end"}]});changed();refresh();})));
   }
   if(["decision_task","service_task","human_task"].includes(s.type)){
@@ -242,7 +308,7 @@ function renderInspector(){
   if(sc.start!==s.id)actions.append(btn("Set as start",guarded(()=>setStart(sc,s.id))));
   actions.append(btn("Delete step",guarded(()=>{
     if(!confirm("Delete step "+s.id+"? Incoming connections must be repaired if required."))return;
-    sc.steps=sc.steps.filter(x=>x!==s);if(sc.start===s.id)sc.start=sc.steps[0]?.id||"";
+    dropLayoutTree(s.id);sc.steps=sc.steps.filter(x=>x!==s);if(sc.start===s.id)sc.start=sc.steps[0]?.id||"";
     for(const other of arr(sc.steps).filter(obj)){if(other.next===s.id)other.next=null;if(other.default===s.id)other.default="";if(other.on_deadline===s.id){delete other.on_deadline;delete other.deadline_seconds;}if(other.type==="gateway")for(const b of arr(other.branches).filter(obj))if(b.next===s.id)b.next="";other.catch=arr(other.catch).filter(c=>c?.next!==s.id);}
     state.selected=null;changed();refresh();
   }),"secondary compact danger-button"));box.append(actions);
@@ -277,19 +343,20 @@ function validation(report){
   const list=el("div","validation-list");errors.forEach(e=>{const item=el("article","validation-item");item.append(el("strong","",e.code||"ERROR"),el("p","",e.message||""),el("code","",e.path||e.pointer||""));list.append(item);});replaceContent("validation-content",list);
 }
 function renderTrace(result,elapsed){
-  const steps=arr(result.steps);$("trace-count").textContent=String(steps.length);
+  const steps=arr(result.steps),observed=observedTraces();$("trace-count").textContent=String(steps.length);
   const list=el("div","trace-list");
-  list.append(el("div","small muted",steps.length+" executed steps · "+elapsed.toFixed(2)+" ms evaluation time"));
+  list.append(el("div","small muted",steps.length+" trace entries · "+elapsed.toFixed(2)+" ms"+(result.incomplete?" · partial execution":" evaluation time")));
   for(const [i,t] of steps.slice(0,500).entries()){
     const card=el("details","trace-item"),sum=el("summary"),main=el("div","trace-main");
     card.dataset.result=String(t.reason).includes("FAILED:")?"failure":String(t.reason).includes("CAUGHT:")?"caught":"normal";
     main.append(el("div","trace-id",t.step_id),el("div","trace-type",title(t.step_type)),el("div","trace-reason",t.reason));
     sum.append(el("span","trace-step",i+1),main);card.append(sum,rawValue(t.bindings||{}));
-    if(visibleTraces().includes(t)&&arr(scope()?.steps).some(s=>s.id===t.step_id))card.append(btn("Select step in graph",guarded(()=>{state.selected=t.step_id;renderGraph();renderInspector();$("workflow-graph").scrollIntoView({block:"nearest",behavior:"smooth"});}),"secondary compact trace-focus"));
+    const event=observed[i]?.event,path=event?eventPath(event):null;
+    if(path&&arr(getScopeByPath(path)?.steps).some(s=>s?.id===t.step_id))card.append(btn("Select step in graph",guarded(()=>{state.path=path;state.selected=t.step_id;refresh();$("workflow-graph").scrollIntoView({block:"nearest",behavior:"smooth"});}),"secondary compact trace-focus"));
     if(i===0)card.open=true;list.append(card);
   }
   if(steps.length>500)list.append(el("p","small muted","Showing the first 500 entries. Download the complete trace for all executions."));
-  replaceContent("trace-content",list);replaceContent("state-content",rawValue(result.state));$("download-trace").hidden=false;
+  replaceContent("trace-content",list);if(result.incomplete)empty("state-content","No final state: execution did not complete.");else replaceContent("state-content",rawValue(result.state));$("download-trace").hidden=false;
 }
 function download(name,data){const url=URL.createObjectURL(new Blob([pretty(data)+"\n"],{type:"application/json"}));const a=el("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function initWorker(){
@@ -302,29 +369,40 @@ function initWorker(){
     if(d.type==="ready"){clearTimeout(state.initTimer);state.ready=true;$("engine-status").dataset.state="ready";$("engine-status-text").textContent="WASM ready";controls();return;}
     if(d.type==="init-error"){engineError(d.error);return;}
     const p=state.pending;if(!p||p.id!==d.id)return;
+    if(d.type==="workflow-event"){
+      if(p.action==="workflow"&&p.revision===state.revision&&d.event){
+        state.liveEvents.push({event:d.event,elapsed:d.elapsed});state.liveCursor=state.liveEvents.length;applyLive(state.liveEvents.at(-1));repaintLive();
+      }
+      return;
+    }
     clearTimeout(p.timer);state.pending=null;controls();
     if(p.revision!==state.revision){status("Outdated","stale","The model changed during execution. Run again.");return;}
     validation(d.validation);
-    if(d.type==="error"){status("Execution error","error",(d.phase||"Engine")+": "+d.error+" (the interpreter does not return a partial trace for an uncaught error).");if(d.phase==="validation")resultTab("validation");return;}
-    if(d.blocked){status("Invalid model","error","Fix the validation errors before executing or compiling.");resultTab("validation");return;}
+    if(d.type==="error"){
+      if(p.action==="workflow"){state.livePhase="error";markUnfinished();partialResult(d.error);renderMonitor();renderGraph();}
+      status("Execution error","error",(d.phase||"Engine")+": "+d.error+(state.liveEvents.length?" · partial trace retained.":""));
+      if(d.phase==="validation")resultTab("validation");else if(p.action==="workflow")resultTab("trace");return;
+    }
+    if(d.blocked){if(p.action==="workflow"){state.livePhase="error";renderMonitor();}status("Invalid model","error","Fix the validation errors before executing or compiling.");resultTab("validation");return;}
     if(p.action==="validate"){status("Valid","success","The Rust engine reported zero validation errors.");resultTab("validation");return;}
     if(p.action==="compile"){state.asl=d.result;replaceContent("asl-content",rawValue(d.result));$("download-asl").hidden=false;status("Compiled","success","ASL generated locally; no AWS deployment performed.");resultTab("asl");return;}
-    state.trace=d.result;renderTrace(d.result,d.elapsed);renderGraph();status("Completed","success",arr(d.result.steps).length+" executed steps · "+d.elapsed.toFixed(2)+" ms · inspect the trace and final state.");resultTab("trace");
+    state.trace=d.result;state.livePhase="complete";renderMonitor();renderTrace(d.result,d.elapsed);renderGraph();status("Completed","success",arr(d.result.steps).length+" executed steps · "+d.elapsed.toFixed(2)+" ms · inspect the trace and final state.");resultTab("trace");
   };
-  const engineError=error=>{clearTimeout(state.initTimer);clearTimeout(state.pending?.timer);state.pending=null;state.ready=false;$("engine-status").dataset.state="error";$("engine-status-text").textContent="WASM unavailable";status("Engine error","error",String(error));controls();};
+  const engineError=error=>{clearTimeout(state.initTimer);clearTimeout(state.pending?.timer);state.pending=null;state.ready=false;if(state.livePhase==="running"){state.livePhase="error";markUnfinished();partialResult(String(error));renderMonitor();renderGraph();}$("engine-status").dataset.state="error";$("engine-status-text").textContent="WASM unavailable";status("Engine error","error",String(error));controls();};
   worker.onerror=e=>engineError(e.message||"WebAssembly worker stopped.");
 }
 function dispatch(action){
   if(!state.ready||state.pending)return;
+  if(state.replayTimer!==null)stopReplay();
   try{
     syncRaw();
     if(action!=="validate"&&!current())throw Error("Create or select a workflow first.");
     const inputs=action==="workflow"?parseObject($("input-json").value,"Invalid input state"):{};
     const mocks=action==="workflow"?parseObject($("mocks-json").value,"Invalid task mocks"):{};
     const id=++state.request;
-    if(action==="workflow"){state.trace=null;$("download-trace").hidden=true;$("trace-count").textContent="";empty("trace-content","Running workflow…");empty("state-content","Running workflow…");renderGraph();}
+    if(action==="workflow"){resetLive();state.livePhase="running";renderMonitor();state.trace=null;$("download-trace").hidden=true;$("trace-count").textContent="";empty("trace-content","Running workflow…");empty("state-content","Running workflow…");renderGraph();}
     if(action==="compile"){state.asl=null;$("download-asl").hidden=true;empty("asl-content","Compiling…");}
-    const p={id,action,revision:state.revision,timer:setTimeout(()=>{if(state.pending?.id!==id)return;state.pending=null;status("Timed out","error","Execution exceeded the browser time limit. Check for a cycle or oversized input.");initWorker();},12000)};
+    const p={id,action,revision:state.revision,timer:setTimeout(()=>{if(state.pending?.id!==id)return;abortRun("Execution exceeded the browser time limit. Check for a cycle or oversized input.");status("Timed out","error","Execution exceeded the browser time limit. Partial trace retained when available.");},12000)};
     state.pending=p;controls();status("Running","busy","Executing the actual Rust engine in WebAssembly…");notify();
     state.worker.postMessage({id,action,project:state.project,workflowIndex:state.workflowIndex,inputs,mocks});
   }catch(e){status("Input error","error",msg(e));notify(msg(e),true);}
@@ -340,6 +418,8 @@ async function start(){
   $("scenario").addEventListener("change",()=>applyScenario($("scenario").value));
   for(const id of ["input-json","mocks-json"])$(id).addEventListener("input",()=>{$("scenario").value="custom";$("scenario-description").textContent="Custom initial state and deterministic task mocks.";changed(false);});
   $("run-workflow").addEventListener("click",()=>dispatch("workflow"));$("validate-model").addEventListener("click",()=>dispatch("validate"));$("compile-workflow").addEventListener("click",()=>dispatch("compile"));
+  $("replay-events").addEventListener("click",replay);$("stop-execution").addEventListener("click",()=>{if(state.replayTimer!==null)stopReplay();else abortRun("Execution stopped by user");});
+  $("download-events").addEventListener("click",()=>download("ruleflow-workflow-events.json",{incomplete:!state.trace||!!state.trace.incomplete,events:state.liveEvents.map(r=>({...r.event,elapsed_ms:r.elapsed}))}));
   $("download-trace").addEventListener("click",()=>{if(state.trace)download("ruleflow-workflow-trace.json",state.trace);});
   $("download-asl").addEventListener("click",()=>{if(state.asl)download("ruleflow-workflow.asl.json",state.asl);});
   $("export-project").addEventListener("click",guarded(()=>download("ruleflow-project.json",state.project)));

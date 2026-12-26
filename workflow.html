@@ -18,7 +18,7 @@
   <nav class="mode-nav" aria-label="Playground modes"><a href="./">Decisions</a><a href="./workflow.html" aria-current="page">Workflows</a></nav>
   <nav aria-label="Resources">
     <span class="engine-indicator" id="engine-status" role="status"><span class="status-dot" aria-hidden="true"></span><span id="engine-status-text">Loading WebAssembly</span></span>
-    <a class="nav-link" href="https://github.com/ruleflow-br/ruleflow-engine-oss/releases/tag/v0.12.0" target="_blank" rel="noopener">Engine v0.12.0</a>
+    <a class="nav-link" href="https://github.com/ruleflow-br/ruleflow-engine-oss/commit/1e7898b92e3925d389418e0f88f57d2349c9491a" target="_blank" rel="noopener">Engine v0.12.1</a>
     <button class="theme-button" id="theme-toggle" type="button" aria-label="Switch theme">Light theme</button>
     <a class="source-link" href="https://github.com/ruleflow-br/ruleflow-wasm-oss" target="_blank" rel="noopener">View source ↗</a>
   </nav>
@@ -52,9 +52,16 @@
           <button id="add-step" class="button secondary compact" type="button">+ Add step</button>
           <button id="up-scope" class="button secondary compact" type="button" hidden>← Parent workflow</button>
           <span id="scope-label" class="mono small muted"></span>
+          <div class="canvas-controls" aria-label="Canvas view controls">
+            <button id="auto-layout" class="button secondary compact" type="button">Auto layout</button>
+            <button id="zoom-out" class="button secondary compact" aria-label="Zoom out" type="button">−</button><span id="zoom-label" class="mono small">100%</span>
+            <button id="zoom-in" class="button secondary compact" aria-label="Zoom in" type="button">+</button>
+            <button id="fit-graph" class="button secondary compact" type="button">Fit</button>
+          </div>
         </div>
         <div class="graph-scroll" id="graph-scroll"><svg id="workflow-graph" xmlns="http://www.w3.org/2000/svg" aria-label="Workflow graph" role="group"></svg><p id="graph-empty" class="empty-state" hidden>Create a workflow to add and connect steps.</p></div>
-        <div class="graph-footer"><span><i class="legend-dot selected"></i> Selected</span><span><i class="legend-dot executed"></i> Executed</span><span><i class="legend-dot start"></i> Start</span><span class="muted">Select a step to configure it. Scroll the graph if needed.</span></div>
+        <div class="graph-footer"><span><i class="legend-dot selected"></i> Selected</span><span><i class="legend-dot executed"></i> Executed</span><span><i class="legend-dot start"></i> Start</span><span><i class="legend-dot running"></i> Running</span><span><i class="legend-dot failed"></i> Failed</span><span id="connection-hint" class="muted"></span>
+          <button id="cancel-connection" class="button secondary compact" type="button" hidden>Cancel connection</button><button id="disconnect-connection" class="button secondary compact danger-button" type="button" hidden>Disconnect</button></div>
       </div>
       <aside class="inspector" aria-label="Workflow and step properties">
         <details class="workflow-settings" id="workflow-settings"><summary>Workflow properties</summary><div class="inspector-fields" id="workflow-fields"></div></details>
@@ -63,6 +70,13 @@
       </aside>
     </div>
     <div id="json-view" role="tabpanel" aria-labelledby="editor-json" class="editor-content" hidden><div class="json-toolbar"><span class="small muted">Edit the canonical project, including decisions and nested workflows.</span><button id="apply-json" class="button secondary compact" type="button">Apply &amp; format JSON</button></div><label for="project-json" class="sr-only">Project JSON</label><textarea id="project-json" class="code-editor" spellcheck="false" wrap="off"></textarea></div>
+  </section>
+  <section class="panel live-panel" aria-label="Live execution monitor">
+    <div class="live-head"><div><h2>Execution monitor</h2><p id="live-mode" class="small muted">Live events are emitted by the Rust interpreter as steps execute.</p></div>
+      <div class="live-actions"><span id="live-counter" class="mono small">0 events</span><button id="download-events" type="button" class="button secondary compact" disabled>Download events</button><button id="replay-events" type="button" class="button secondary compact" disabled>Replay events</button><button id="stop-execution" type="button" class="button secondary compact danger-button" disabled>Stop</button><a class="button subtle compact" href="#result-heading">View trace ↓</a></div>
+    </div>
+    <div id="live-current" class="live-current" role="status">Ready to execute</div>
+    <div id="live-events" aria-label="Latest interpreter events" class="live-events"></div>
   </section>
   <div class="workflow-execution">
     <section class="panel" aria-labelledby="input-heading"><div class="panel-head"><h2 id="input-heading">Simulation inputs</h2><span class="mono version">LOCAL</span></div><div class="panel-body">
