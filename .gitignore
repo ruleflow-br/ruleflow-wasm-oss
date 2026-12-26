@@ -16,3 +16,7 @@ dist/
 build/
 cdk.out/
 *.log
+
+# Python browser tests
+__pycache__/
+*.pyc

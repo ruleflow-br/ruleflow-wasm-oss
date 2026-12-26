@@ -1,0 +1,69 @@
+{
+  "model_version": "0.1.0",
+  "decisions": [
+    {
+      "id": "order_routing",
+      "name": "Order routing",
+      "inputs": [
+        { "name": "order_total", "type": { "kind": "number" }, "required": true },
+        { "name": "weight_kg", "type": { "kind": "number" }, "required": true },
+        { "name": "expedited", "type": { "kind": "boolean" }, "required": true }
+      ],
+      "outputs": [
+        { "name": "route", "type": { "kind": "string" } },
+        { "name": "shipping_fee", "type": { "kind": "number" } },
+        { "name": "handling_days", "type": { "kind": "integer" } }
+      ],
+      "nodes": [
+        {
+          "type": "decision_table",
+          "id": "route_selection",
+          "hit_policy": "first",
+          "inputs": [{ "expr": "weight_kg" }, { "expr": "expedited" }],
+          "outputs": [{ "name": "route" }],
+          "rules": [
+            { "id": "R1", "when": ["> 15", "-"], "then": [{ "value": "FREIGHT" }] },
+            { "id": "R2", "when": ["-", "true"], "then": [{ "value": "EXPRESS" }] },
+            { "id": "R3", "when": ["-", "-"], "then": [{ "value": "STANDARD" }] }
+          ]
+        },
+        {
+          "type": "expression",
+          "id": "fee",
+          "output": "shipping_fee",
+          "expr": "if(route = \"FREIGHT\", 18, if(route = \"EXPRESS\", 12, if(order_total >= 100, 0, 6)))"
+        },
+        {
+          "type": "switch",
+          "id": "handling",
+          "output": "handling_days",
+          "cases": [
+            { "when": "route = \"FREIGHT\"", "then": { "value": 3 } },
+            { "when": "route = \"EXPRESS\"", "then": { "value": 1 } }
+          ],
+          "default": { "value": 2 }
+        },
+        {
+          "type": "output",
+          "id": "result",
+          "bindings": [
+            { "output": "route", "value": { "expr": "route" } },
+            { "output": "shipping_fee", "value": { "expr": "shipping_fee" } },
+            { "output": "handling_days", "value": { "expr": "handling_days" } }
+          ]
+        }
+      ],
+      "tests": [
+        { "name": "expedited small parcel", "given": { "order_total": 85, "weight_kg": 1.2, "expedited": true }, "expect": { "route": "EXPRESS", "shipping_fee": 12, "handling_days": 1 } },
+        { "name": "standard order over free-shipping threshold", "given": { "order_total": 120, "weight_kg": 2, "expedited": false }, "expect": { "route": "STANDARD", "shipping_fee": 0, "handling_days": 2 } },
+        { "name": "heavy order takes precedence over express", "given": { "order_total": 150, "weight_kg": 20, "expedited": true }, "expect": { "route": "FREIGHT", "shipping_fee": 18, "handling_days": 3 } },
+        { "name": "standard order below threshold", "given": { "order_total": 70, "weight_kg": 2, "expedited": false }, "expect": { "route": "STANDARD", "shipping_fee": 6, "handling_days": 2 } }
+      ]
+    }
+  ],
+  "schemas": [],
+  "workflows": [],
+  "test_suites": [],
+  "environments": [],
+  "releases": []
+}

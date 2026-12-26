@@ -1,99 +1,110 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>RuleFlow engine — in-browser harness</title>
-    <style>
-      body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 60rem; }
-      pre { background: #0b1020; color: #d6e2ff; padding: 1rem; border-radius: 8px; overflow: auto; }
-      h1 { font-size: 1.25rem; }
-      .ok { color: #34d399; } .err { color: #f87171; }
-    </style>
-  </head>
-  <body>
-    <h1>RuleFlow engine — running in the browser (WASM)</h1>
-    <p>The same Rust engine that runs on the server, validating and simulating a
-       decision client-side. Build with <code>wasm-pack build --target web</code>,
-       then serve this directory and open <code>index.html</code>.</p>
-    <pre id="out">loading…</pre>
-
-    <script type="module">
-      import init, {
-        validate_project,
-        simulate_decision,
-        run_decision_tests,
-        model_version,
-      } from "./pkg/ruleflow_wasm.js";
-
-      const decision = {
-        id: "loan_eligibility",
-        name: "Loan eligibility",
-        inputs: [
-          { name: "credit_score", type: { kind: "integer" } },
-          { name: "income", type: { kind: "number" } },
-          { name: "age", type: { kind: "integer" } },
-        ],
-        outputs: [
-          { name: "risk_tier", type: { kind: "string" } },
-          { name: "approved", type: { kind: "boolean" } },
-          { name: "credit_limit", type: { kind: "number" } },
-        ],
-        nodes: [
-          { type: "decision_table", id: "risk", hit_policy: "first",
-            inputs: [{ expr: "credit_score" }, { expr: "income" }],
-            outputs: [{ name: "risk_tier" }],
-            rules: [
-              { id: "r1", when: ["[750..850]", ">= 50000"], then: [{ value: "LOW" }] },
-              { id: "r2", when: [">= 650", ">= 30000"], then: [{ value: "MEDIUM" }] },
-              { id: "r3", when: ["-", "-"], then: [{ value: "HIGH" }] },
-            ] },
-          { type: "expression", id: "base", output: "base_limit", expr: "income * 0.3" },
-          { type: "switch", id: "decide", output: "approved",
-            cases: [
-              { when: 'risk_tier = "LOW"', then: { value: true } },
-              { when: 'risk_tier = "MEDIUM" and age >= 21', then: { value: true } },
-            ],
-            default: { value: false } },
-          { type: "output", id: "out", bindings: [
-              { output: "risk_tier", value: { expr: "risk_tier" } },
-              { output: "approved", value: { expr: "approved" } },
-              { output: "credit_limit", value: { expr: "if(approved, base_limit, 0)" } },
-            ] },
-        ],
-        tests: [
-          { name: "prime", given: { credit_score: 780, income: 80000, age: 40 },
-            expect: { risk_tier: "LOW", approved: true, credit_limit: 24000 } },
-          { name: "young medium", given: { credit_score: 700, income: 40000, age: 19 },
-            expect: { risk_tier: "MEDIUM", approved: false, credit_limit: 0 } },
-        ],
-      };
-
-      const out = document.getElementById("out");
-      try {
-        await init();
-        const lines = [];
-        lines.push(`model_version: ${model_version()}`);
-
-        const project = { model_version: "0.1.0", decisions: [decision] };
-        const report = JSON.parse(validate_project(JSON.stringify(project)));
-        lines.push(`validation errors: ${report.errors.length}`);
-
-        const inputs = { credit_score: 780, income: 80000, age: 40 };
-        const trace = JSON.parse(
-          simulate_decision(JSON.stringify(decision), JSON.stringify(inputs))
-        );
-        lines.push(`inputs: ${JSON.stringify(inputs)}`);
-        lines.push(`outputs: ${JSON.stringify(trace.outputs)}`);
-        lines.push(`trace: ${trace.trace.map((t) => `${t.node_id}=${t.reason}`).join("  →  ")}`);
-
-        const tests = JSON.parse(run_decision_tests(JSON.stringify(decision)));
-        const passed = tests.cases.filter((c) => c.passed).length;
-        lines.push(`embedded tests: ${passed}/${tests.cases.length} passed`);
-
-        out.textContent = lines.join("\n");
-      } catch (e) {
-        out.innerHTML = `<span class="err">error: ${e}</span>`;
-      }
-    </script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101c28">
+  <meta name="description" content="Edit and execute deterministic decision rules with the actual RuleFlow Rust engine compiled to WebAssembly.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>RuleFlow Playground — Interactive rule engine</title>
+  <link rel="icon" href="./playground/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./playground/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#workspace">Skip to playground</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+      <div><a class="brand-name" href="./">RuleFlow <span>Playground</span></a><div class="brand-caption">Deterministic decision engine</div></div>
+    </div>
+    <nav aria-label="Resources">
+      <span class="engine-indicator" id="engine-status" role="status"><span class="status-dot" aria-hidden="true"></span><span id="engine-status-text">Loading WebAssembly</span></span>
+      <a class="nav-link" href="https://github.com/ruleflow-br/ruleflow-engine-oss/releases/tag/v0.12.0" target="_blank" rel="noopener">Engine v0.12.0</a>
+      <a class="source-link" href="https://github.com/ruleflow-br/ruleflow-wasm-oss" target="_blank" rel="noopener">View source <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main id="workspace">
+    <section class="intro">
+      <div><p class="eyebrow">INTERACTIVE DEMO</p><h1>Rules in. Decisions out.</h1><p>Edit a decision model, run it against synthetic inputs, and inspect every step of the Rust engine's execution.</p></div>
+      <div class="privacy-note"><span class="privacy-symbol" aria-hidden="true">◉</span><div><strong>Runs in your browser</strong><p>WebAssembly · no backend · no sign-in</p></div></div>
+    </section>
+    <section class="toolbar" aria-label="Project controls">
+      <label class="preset-field" for="preset"><span>Example project</span><select id="preset"></select></label>
+      <div class="toolbar-actions">
+        <button id="import-project" class="button secondary" type="button">Import JSON</button>
+        <button id="export-project" class="button secondary" type="button">Export project</button>
+        <button id="reset-project" class="button subtle" type="button">Reset example</button>
+        <input id="file-input" type="file" accept=".json,application/json" hidden>
+      </div>
+    </section>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <div class="workspace-grid">
+      <section class="panel model-panel" aria-labelledby="model-heading">
+        <div class="panel-head">
+          <div><span class="panel-kicker">01 / Model</span><h2 id="model-heading">Decision model</h2></div>
+          <span class="mono version" id="model-version">Model 0.1.0</span>
+        </div>
+        <div class="decision-control">
+          <label for="decision-select">Decision</label><select id="decision-select"></select>
+          <p id="decision-description" class="muted small"></p>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Model editor">
+          <button type="button" role="tab" id="editor-rules" aria-controls="rules-view" aria-selected="true">Rule editor</button>
+          <button type="button" role="tab" id="editor-json" aria-controls="json-view" aria-selected="false" tabindex="-1">Project JSON</button>
+        </div>
+        <div id="rules-view" role="tabpanel" aria-labelledby="editor-rules" class="editor-content">
+          <div id="rules-content"></div>
+        </div>
+        <div id="json-view" role="tabpanel" aria-labelledby="editor-json" class="editor-content" hidden>
+          <div class="json-toolbar"><span class="muted small">Edit the complete RuleFlow Model document.</span><button type="button" id="format-json" class="button secondary compact">Format JSON</button></div>
+          <label class="sr-only" for="project-json">Project JSON</label>
+          <textarea id="project-json" class="code-editor" autocapitalize="off" autocomplete="off" spellcheck="false" wrap="off"></textarea>
+          <p class="muted small">Changes are applied on validation, execution, or returning to the rule editor.</p>
+        </div>
+      </section>
+      <div class="right-stack">
+        <section class="panel input-panel" aria-labelledby="input-heading">
+          <div class="panel-head"><div><span class="panel-kicker">02 / Input</span><h2 id="input-heading">Evaluation inputs</h2></div></div>
+          <div class="panel-body">
+            <label for="scenario" class="small-label">Example input</label><select id="scenario"></select>
+            <p id="scenario-description" class="muted small"></p>
+            <label for="input-json" class="small-label">Input JSON</label>
+            <textarea id="input-json" class="code-editor input-editor" autocapitalize="off" autocomplete="off" spellcheck="false" wrap="off"></textarea>
+            <p class="muted small" id="input-fields"></p>
+            <div class="actions">
+              <button id="run-decision" type="button" class="button primary" disabled><span aria-hidden="true">▶</span> Run decision</button>
+              <button id="validate-model" type="button" class="button secondary" disabled>Validate</button>
+              <button id="run-tests" type="button" class="button secondary" disabled>Run tests</button>
+            </div>
+            <p class="muted small shortcut">Ctrl / ⌘ + Enter to run</p>
+          </div>
+        </section>
+        <section class="panel result-panel" aria-labelledby="result-heading">
+          <div class="panel-head result-head"><div><span class="panel-kicker">03 / Result</span><h2 id="result-heading">Execution result</h2></div><span id="result-state" class="result-state">Waiting</span></div>
+          <div id="result-message" class="result-message" role="status" aria-live="polite">The engine is loading. Results will appear here.</div>
+          <div class="tabs result-tabs" role="tablist" aria-label="Execution results">
+            <button type="button" role="tab" id="tab-outputs" aria-controls="outputs-view" aria-selected="true">Outputs</button>
+            <button type="button" role="tab" id="tab-trace" aria-controls="trace-view" aria-selected="false" tabindex="-1">Trace <span id="trace-count" class="count"></span></button>
+            <button type="button" role="tab" id="tab-validation" aria-controls="validation-view" aria-selected="false" tabindex="-1">Validation <span id="error-count" class="count"></span></button>
+            <button type="button" role="tab" id="tab-tests" aria-controls="tests-view" aria-selected="false" tabindex="-1">Tests <span id="tests-count" class="count"></span></button>
+          </div>
+          <div class="result-content" id="outputs-view" role="tabpanel" aria-labelledby="tab-outputs">
+            <div id="outputs-content" class="empty-state">Run a decision to inspect its outputs.</div>
+            <div class="result-actions" id="result-actions" hidden><button class="button secondary compact" id="copy-result" type="button">Copy output JSON</button><button class="button secondary compact" id="download-result" type="button">Download trace</button></div>
+          </div>
+          <div class="result-content" id="trace-view" role="tabpanel" aria-labelledby="tab-trace" hidden><div id="trace-content" class="empty-state">Run a decision to see its node-level trace.</div></div>
+          <div class="result-content" id="validation-view" role="tabpanel" aria-labelledby="tab-validation" hidden><div id="validation-content" class="empty-state">Validate the project to inspect model errors.</div></div>
+          <div class="result-content" id="tests-view" role="tabpanel" aria-labelledby="tab-tests" hidden><div id="tests-content" class="empty-state">Run the model's embedded test cases.</div></div>
+        </section>
+      </div>
+    </div>
+    <section class="help-row" aria-label="Documentation">
+      <div><strong>Model-driven evaluation.</strong> Visual edits modify the same project JSON interpreted by the engine. The trace reports actual node bindings and reason codes.</div>
+      <a href="https://github.com/ruleflow-br/ruleflow-engine-oss/blob/main/docs/architecture.md" target="_blank" rel="noopener">Engine architecture ↗</a>
+    </section>
+    <footer class="footer"><span>RuleFlow · Apache-2.0 · Model inputs stay in this tab. Use synthetic data only.</span><span><a href="https://github.com/ruleflow-br" target="_blank" rel="noopener">GitHub organization</a> · <a href="https://github.com/ruleflow-br/ruleflow-wasm-oss/blob/main/LICENSE" target="_blank" rel="noopener">License</a></span></footer>
+  </main>
+  <noscript><p class="noscript">JavaScript and WebAssembly are required to use RuleFlow Playground.</p></noscript>
+  <script type="module" src="./playground/app.js"></script>
+</body>
 </html>

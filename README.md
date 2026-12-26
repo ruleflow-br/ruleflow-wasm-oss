@@ -23,32 +23,44 @@ Development was human-led with AI-assisted tooling.
 | `check_expression(src)` | syntax check; throws on error |
 | `model_version()` | RuleFlow Model version string |
 
+## Interactive RuleFlow Playground
+
+The browser playground runs the **actual public RuleFlow Engine v0.12.0** through WebAssembly. It runs in a dedicated Web Worker, without a backend endpoint, sign-in, database, external runtime dependency or cloud credentials.
+
+- Select the synthetic order-routing example or the engine's existing synthetic loan-eligibility fixture.
+- Edit conditions, result terms (JSON literals or `= expression`), hit policy, rule order, expressions, switch cases and output bindings in the visual editor. Use Project JSON to edit the complete model structure or select another decision.
+- Choose or edit JSON inputs, validate the project, run the selected decision and inspect its returned outputs and node-level bindings/reason codes.
+- Run embedded decision cases to see actual pass/fail outcomes and expected/actual values.
+- Import and export local project JSON (up to 512 KiB); export results/traces or copy outputs. Edits live in the tab and are **not** sent to a server.
+
+All presets are synthetic technical examples, not operational policies. In particular, never use the loan fixture for real lending decisions. The playground executes individual decisions: it does not deploy or execute external workflow tasks. The worker is restarted if an evaluation exceeds its browser-side time limit. WebAssembly module loading requires a current browser and the static built assets.
+
 ## Build and run
 
-Prerequisites: Git, stable Rust, Python 3 (for a static local server) and a browser. Node.js is required for the test runner.
-
-The engine is consumed directly from its public GitHub release; the locked build needs Rust stable and the WASM target, not a private token. Install the matching wasm-bindgen CLI for the browser package.
+Prerequisites: Git, stable Rust, the WebAssembly target and matching wasm-bindgen CLI, Python 3 for a static local server, and a current browser.
 
 ```sh
 git clone https://github.com/ruleflow-br/ruleflow-wasm-oss.git
 cd ruleflow-wasm-oss
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.125 --locked
-
-# 1. build the browser package (pkg/)
-cargo build --locked --target wasm32-unknown-unknown --release
-wasm-bindgen target/wasm32-unknown-unknown/release/ruleflow_wasm.wasm \
-  --out-dir pkg --target web
-#   (or, if installed: wasm-pack build --target web)
-
-# 2. serve and open the harness
-python3 -m http.server 8080 --bind 127.0.0.1      # then open http://127.0.0.1:8080/index.html
+bash scripts/build_playground.sh
+python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 
-`index.html` is a self-contained harness that loads `pkg/` and validates +
-simulates a synthetic loan-eligibility decision entirely client-side. Open the harness at `http://127.0.0.1:8080/index.html`. The displayed report includes model version `0.1.0`, zero validation errors, outputs equivalent to `{"risk_tier":"LOW","approved":true,"credit_limit":24000}`, node-level reason codes and two passing embedded cases. The synthetic example is not a lending policy.
+Open `http://127.0.0.1:8080/`. The default order shows route `EXPRESS`, shipping fee `12`, handling days `1` and a trace containing `RULE_MATCH:R2`. Edit the first weight condition from `> 15` to `> 1`, then execute again to see `FREIGHT` and `RULE_MATCH:R1`. Running the original embedded regression cases after your change demonstrates test failure, rather than a hard-coded demo result.
 
-The harness is the runnable JavaScript example: see [index.html](index.html) for initialization, `JSON.stringify` input and `JSON.parse` output. Build artifacts are generated locally, not distributed as an npm package.
+The distribution contains only the static HTML, CSS, ES modules, synthetic fixtures, WebAssembly bindings, license and notices. The build script places generated artifacts in the ignored `pkg/` and `dist/` directories.
+
+### Browser regression tests
+
+```sh
+python3 -m pip install playwright==1.62.0
+python3 -m playwright install --with-deps chromium
+python3 scripts/test_playground.py --site dist
+```
+
+The test serves the generated static distribution under a GitHub Pages-like project path, exercises the actual WASM binary in Chromium, edits rule conditions and expressions, verifies trace changes, runs embedded cases, checks model validation and malformed JSON, imports and exports local data, and checks the responsive layout. The [Pages workflow](.github/workflows/pages.yml) builds and tests before deployment to GitHub Pages on `main`. The site uses public GitHub Pages and standard public-repository runners, subject to GitHub's service limits; no AWS or paid runtime is provisioned.
 
 ## Test (parity, in wasm)
 
