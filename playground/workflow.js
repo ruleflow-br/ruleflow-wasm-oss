@@ -191,7 +191,7 @@ function applyLive(record){
 }
 function renderMonitor(){
   const count=state.liveCursor,record=state.liveEvents[count-1],evt=record?.event,phase=state.livePhase;
-  $("live-counter").textContent=count+" events";
+  $("live-counter").textContent=count+(count===1?" event":" events");
   $("live-mode").textContent=phase==="replay"?"Replay of recorded interpreter events · no new execution":state.debugMode?"Debugger · actual Rust checkpoints and scoped variable state":"Live events are emitted by the Rust interpreter as steps execute.";
   const current=$("live-current");current.dataset.state=phase==="replay"?"running":phase;
   const scopeLabel=evt?.scope?.length?evt.scope.map(p=>p.parallel_step+" / branch "+(p.branch_index+1)).join(" / ")+" · ":"";
@@ -393,6 +393,7 @@ function initWorker(){
         if(d.paused){
           clearTimeout(p.timer);p.timer=null;state.livePhase="paused";
           getLiveMap(state.liveStatus,pathKey(eventPath(d.event))).set(d.event.step_id,"paused");
+          empty("trace-content","Execution paused. Inspect the checkpoints in the timeline.");empty("state-content","No final state yet: execution is paused.");
           status("Paused","busy",d.pauseReason==="breakpoint"?"Breakpoint hit. Continue or step into the next checkpoint.":"Paused before executing the step. Inspect variables, then continue or step.");
           openDebugStep(row);renderMonitor();debugPanel.render();
         }else repaintLive();
@@ -429,7 +430,7 @@ function debugCommand(command){
   if(state.livePhase!=="paused")return;
   const e=state.liveEvents.at(-1)?.event;
   if(e?.event==="step_started")getLiveMap(state.liveStatus,pathKey(eventPath(e))).set(e.step_id,"running");
-  state.livePhase="running";startRunTimer(p);status("Running","busy","Resuming the actual interpreter…");
+  state.livePhase="running";debugPanel.resume();startRunTimer(p);empty("trace-content","Running workflow…");empty("state-content","Running workflow…");status("Running","busy","Resuming the actual interpreter…");
   state.worker.postMessage({type:"debug-control",id:p.id,command});renderMonitor();renderGraph();
 }
 function dispatch(action,debug=false){

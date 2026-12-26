@@ -31,7 +31,7 @@ export function createDebugPanel(openStep){
     lastElapsed=Math.max(lastElapsed,record.elapsed);
     let row;
     if(started){
-      row={index:rows.length,id,scope:e.scope,type:e.step_type,start:record.elapsed,finish:null,reason:"Running",before:record.snapshot,beforeOmitted:record.snapshotOmitted,after:undefined,afterOmitted:false,status:"running"};
+      row={index:rows.length,id,scope:e.scope,type:e.step_type,start:record.elapsed,finish:null,reason:paused?"Paused before step":"Running",before:record.snapshot,beforeOmitted:record.snapshotOmitted,after:undefined,afterOmitted:false,status:paused?"paused":"running"};
       rows.push(row);active.set(k,row);
     }else{
       row=active.get(k);
@@ -45,12 +45,13 @@ export function createDebugPanel(openStep){
   }
   function finish(interrupted=false){
     ended=true;
-    if(interrupted)for(const row of rows)if(row.status==="running"){row.status="failed";row.reason="Interrupted (no completed trace)";}
+    if(interrupted)for(const row of rows)if(row.status==="running"||row.status==="paused"){row.status="failed";row.reason="Interrupted (no completed trace)";}
     render();
   }
+  function resume(){for(const row of rows)if(row.status==="paused"){row.status="running";row.reason="Running";}render();}
   function showRow(i,focus=true){selected=i;if(focus)openStep(rows[i]);render();}
   function render(){
-    $("timeline-count").textContent=rows.length+" steps";
+    $("timeline-count").textContent=rows.length+(rows.length===1?" step":" steps");
     $("timeline-time").textContent=rows.length?ms(lastElapsed)+" active elapsed":"—";
     body.replaceChildren();
     if(!rows.length){body.append(el("p","empty-state","Run or debug a workflow to inspect step timing."));}
@@ -66,7 +67,7 @@ export function createDebugPanel(openStep){
       const end=row.finish??lastElapsed,total=Math.max(lastElapsed,0.001);
       const x=Math.min(99,row.start/total*100),width=Math.max(1,Math.min(100-x,(end-row.start)/total*100));
       bar.append(svg("rect",{x,y:1,width,height:8,rx:1,class:"timeline-bar"}));
-      const time=el("span","timeline-timing");time.append(el("strong","mono",ms(row.start)),el("span","small muted",row.finish===null?(ended?"No finish":"In progress"):ms(Math.max(0,row.finish-row.start))));
+      const time=el("span","timeline-timing");time.append(el("strong","mono",ms(row.start)),el("span","small muted",row.finish===null?(ended?"No finish":row.status==="paused"?"Paused":"In progress"):ms(Math.max(0,row.finish-row.start))));
       const status=el("span","timeline-status",row.reason);
       button.append(label,bar,time,status);button.addEventListener("click",()=>showRow(row.index));body.append(button);
     }
@@ -102,5 +103,5 @@ export function createDebugPanel(openStep){
     if(changes.length>150)view.append(el("small","muted","Showing the first 150 changes. Inspect Before or After for the full captured state."));
   }
   for(const tab of tabs)tab.addEventListener("click",()=>{mode=tab.dataset.variableView;renderVariables();});
-  return {reset,add,render,finish,showRow};
+  return {reset,add,render,finish,showRow,resume};
 }
