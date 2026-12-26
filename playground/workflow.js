@@ -130,7 +130,22 @@ function edgesFor(step) {
 }
 function visibleTraces(){
   const prefix=state.path.map(p=>"PARALLEL["+p.branch+"]:").join("");
-  return arr(state.trace?.steps).filter(t=>String(t.reason||"").startsWith(prefix)&&!String(t.reason||"").slice(prefix.length).startsWith("PARALLEL["));
+  const candidates = new Map();
+  if (state.path.length) {
+    // The engine's branch trace prefix contains indices, not parallel parent IDs.
+    // Match only IDs unambiguous at that prefix across the whole workflow.
+    let scopes = [current()];
+    for (const p of state.path) {
+      scopes = scopes.flatMap(sc => arr(sc?.steps).filter(s => s?.type === "parallel")
+        .map(s => arr(s.branches)[p.branch]).filter(obj));
+    }
+    for (const sc of scopes) for (const step of arr(sc.steps)) {
+      if (obj(step)) candidates.set(step.id, (candidates.get(step.id) || 0) + 1);
+    }
+  }
+  return arr(state.trace?.steps).filter(t=>String(t.reason||"").startsWith(prefix)
+    && !String(t.reason||"").slice(prefix.length).startsWith("PARALLEL[")
+    && (!state.path.length || candidates.get(t.step_id) === 1));
 }
 function short(v,n){v=String(v);return v.length>n?v.slice(0,n-1)+"…":v;}
 function renderGraph(){

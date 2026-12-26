@@ -24,7 +24,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Format and lint WASM bindings
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
       - name: Install matching wasm-bindgen CLI
         run: cargo install wasm-bindgen-cli --version 0.2.125 --locked
       - name: Build browser distribution

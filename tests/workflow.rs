@@ -20,7 +20,10 @@ fn workflow_trace_and_asl_in_wasm() {
     )
     .expect("trace");
     let steps = trace["steps"].as_array().expect("steps");
-    let reasons: Vec<_> = steps.iter().map(|s| s["reason"].as_str().unwrap()).collect();
+    let reasons: Vec<_> = steps
+        .iter()
+        .map(|s| s["reason"].as_str().unwrap())
+        .collect();
     assert!(reasons.contains(&"DECISION_OK"));
     assert!(reasons.contains(&"GATEWAY:branch[0]"));
     assert!(reasons.contains(&"CAUGHT:DispatchUnavailable"));
